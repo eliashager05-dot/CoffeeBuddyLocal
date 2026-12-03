@@ -80,7 +80,7 @@ public sealed class LanNetworkTests : IAsyncLifetime
         var options = new Microsoft.AspNetCore.Http.Connections.Client.HttpConnectionOptions();
         BuddyConnection.BypassProxy(options);
 
-        using var handler = new HttpClientHandler();
+        using var handler = new System.Net.Http.HttpClientHandler();
         Assert.Same(handler, options.HttpMessageHandlerFactory!(handler));
         Assert.False(handler.UseProxy);
 
