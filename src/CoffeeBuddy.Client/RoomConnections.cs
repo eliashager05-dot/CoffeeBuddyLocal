@@ -156,6 +156,12 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
                     _logger.LogInformation("Raum {Room} betreten ({Url})", m.Connection.Room.Name, m.Connection.Room.ServerUrl);
                     await m.Connection.StartAsync(CancellationToken.None);
                 }
+            // Nicht mehr im lokalen Netzwerk (z. B. Wechsel zu einem Server): ist dieser Client Gastgeber, übernimmt ein anderer.
+            if (_lan is { } lan && removed.Any(m => LocalNetwork.Is(m.Connection.Room.ServerUrl))
+                && !wanted.Any(w => LocalNetwork.Is(w.ServerUrl)))
+            {
+                try { await lan.LeaveAsync(); } catch (Exception ex) { _logger.LogDebug(ex, "Lokales Netzwerk nicht sauber verlassen"); }
+            }
 
             if (removed.Count > 0 || added.Count > 0)
             {

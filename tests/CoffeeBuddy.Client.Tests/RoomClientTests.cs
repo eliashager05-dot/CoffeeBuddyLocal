@@ -282,6 +282,65 @@ public sealed class RoomClientTests : IDisposable
         Assert.False(vm.HasAdded);
     }
 
+    [Fact]
+    public async Task Connection_SwitchesLobby_BetweenServerAndLan_RoomsStay()
+    {
+        await using var server = StartServer();
+        var url = AppSettings.NormalizeUrl(server.Server.BaseAddress.ToString());
+        var s = TwoRooms();
+        var applied = 0;
+        var vm = new RoomsViewModel(s, Cli, new RoomApi(server.Server.CreateHandler()), isSetup: false)
+        {
+            ApplyRooms = () => { applied++; return Task.CompletedTask; },
+        };
+        Assert.True(vm.IsServerSelected);
+        Assert.Equal("https://a.example", vm.ConnectionServerUrl);
+
+        // ins lokale Netzwerk: sofort, ohne Prüfung
+        vm.IsLanSelected = true;
+        Assert.True(vm.IsLan);
+        Assert.Equal(1, applied);
+        Assert.Equal(["Alle", "B"], s.ActiveRooms.Select(r => r.Name));
+        Assert.Equal("Lokales Netzwerk", vm.Rooms[0].ServerText);
+        Assert.Equal("https://a.example", vm.ServerUrl); // „Raum hinzufügen“ schlägt keinen „lan“-Server vor
+        var saved = AppSettings.Load(_dir, "x");
+        Assert.True(saved.IsLan);
+        Assert.Equal("https://a.example", saved.LastServerUrl);
+
+        // noch mal „Lokales Netzwerk“: nichts zu tun
+        vm.IsLanSelected = true;
+        Assert.Equal(1, applied);
+
+        // zurück auf einen Server: erst mit „Verbinden“
+        vm.IsServerSelected = true;
+        Assert.True(vm.IsLan);
+        vm.ConnectionServerUrl = url;
+        await vm.ConnectServerAsync();
+        Assert.Equal("", vm.ConnectionError);
+        Assert.False(vm.IsLan);
+        Assert.Equal(2, applied);
+        Assert.Equal(url, s.ServerUrl);
+        Assert.Equal(["Alle", "B"], s.ActiveRooms.Select(r => r.Name));
+        Assert.Equal(url, s.ActiveRooms[0].ServerUrl);
+        Assert.Equal(["A", "B"], s.Rooms.Select(r => r.Name));
+    }
+
+    [Fact]
+    public async Task Connection_UnreachableServer_KeepsLan()
+    {
+        var s = new AppSettings { ServerUrl = "lan", LobbyActive = true };
+        var vm = new RoomsViewModel(s, Cli, new RoomApi(), isSetup: false) { ApplyRooms = () => Task.CompletedTask };
+        Assert.True(vm.IsLanSelected);
+        Assert.Equal("", vm.ConnectionServerUrl);
+
+        vm.IsServerSelected = true;
+        vm.ConnectionServerUrl = "";
+        await vm.ConnectServerAsync();
+
+        Assert.NotEqual("", vm.ConnectionError);
+        Assert.True(s.IsLan);
+    }
+
     private static WebApplicationFactory<Program> StartServer() =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
             b.UseSetting("ConnectionStrings:Db", $"Data Source={Path.Combine(Path.GetTempPath(), "cb-room-" + Guid.NewGuid().ToString("N") + ".db")}"));

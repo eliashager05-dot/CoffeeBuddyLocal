@@ -35,6 +35,8 @@ public sealed class AppSettings
 
     /// <summary>Server, zu dem der offene Bereich „Alle“ gehört.</summary>
     public string ServerUrl { get; set; } = DefaultServerUrl;
+    /// <summary>Zuletzt benutzter echter Server (nicht das lokale Netzwerk), um beim Zurückwechseln die Adresse vorzuschlagen.</summary>
+    public string LastServerUrl { get; set; } = "";
     /// <summary>Im offenen Bereich „Alle“ von <see cref="ServerUrl"/>. null nur beim Lesen alter Dateien.</summary>
     public bool? LobbyActive { get; set; }
     public string DisplayName { get; set; } = "";
@@ -73,6 +75,17 @@ public sealed class AppSettings
     [JsonIgnore]
     public bool IsConfigured => ServerUrl.Length > 0;
 
+    /// <summary>„Alle“ liegt im lokalen Netzwerk (ohne Server, siehe <see cref="Lan.LanNetwork"/>).</summary>
+    [JsonIgnore]
+    public bool IsLan => Lan.LocalNetwork.Is(ServerUrl);
+
+    /// <summary>Server, den das Fenster „Räume“ vorschlägt: der aktuelle, sonst der zuletzt benutzte, sonst der eines Raums.</summary>
+    [JsonIgnore]
+    public string SuggestedServerUrl =>
+        IsConfigured && !IsLan ? ServerUrl
+        : LastServerUrl.Length > 0 ? LastServerUrl
+        : Rooms.Select(r => r.ServerUrl).FirstOrDefault(u => !Lan.LocalNetwork.Is(u)) ?? "";
+
     /// <summary>Der offene Bereich von <see cref="ServerUrl"/>, mit <see cref="SavedRoom.Active"/> aus <see cref="LobbyActive"/>.</summary>
     [JsonIgnore]
     public SavedRoom LobbyRoom => SavedRoom.Lobby(ServerUrl) with { Active = LobbyActive == true };
@@ -96,10 +109,27 @@ public sealed class AppSettings
     /// <summary>Erster Start: <paramref name="room"/> wird der einzige aktive Raum, sein Server der für „Alle“.</summary>
     public void UseRoom(SavedRoom room)
     {
-        ServerUrl = NormalizeUrl(room.ServerUrl);
+        SetServer(room.ServerUrl);
         LobbyActive = room.IsLobby;
         for (var i = 0; i < Rooms.Count; i++) Rooms[i] = Rooms[i] with { Active = false };
         if (!room.IsLobby) Remember(room with { Active = true });
+    }
+
+    /// <summary>
+    /// Wechselt die Verbindung für „Alle“: lokales Netzwerk (<see cref="Lan.LocalNetwork.ServerUrl"/>) oder ein Server.
+    /// Man ist danach in „Alle“ der neuen Verbindung; Räume mit Code bleiben, wie sie sind (sie haben ihren eigenen Server).
+    /// </summary>
+    public void SwitchConnection(string serverUrl)
+    {
+        SetServer(serverUrl);
+        LobbyActive = true;
+    }
+
+    private void SetServer(string serverUrl)
+    {
+        if (IsConfigured && !IsLan) LastServerUrl = ServerUrl; // der bisherige, falls es jetzt ins lokale Netzwerk geht
+        ServerUrl = Lan.LocalNetwork.Is(serverUrl) ? Lan.LocalNetwork.ServerUrl : NormalizeUrl(serverUrl);
+        if (IsConfigured && !IsLan) LastServerUrl = ServerUrl;
     }
 
     /// <summary>Betritt bzw. verlässt einen Raum (er bleibt gemerkt). Ein unbekannter Raum wird dabei aufgenommen.</summary>
@@ -153,6 +183,8 @@ public sealed class AppSettings
         settings ??= new AppSettings { LegacyRoomCode = DefaultRoomCode };
         if (string.IsNullOrWhiteSpace(settings.DisplayName)) settings.DisplayName = defaultDisplayName;
         settings.ServerUrl = NormalizeUrl(settings.ServerUrl ?? "");
+        settings.LastServerUrl = NormalizeUrl(settings.LastServerUrl ?? "");
+        if (settings.LastServerUrl.Length == 0 && settings.IsConfigured && !settings.IsLan) settings.LastServerUrl = settings.ServerUrl;
         settings.Rooms ??= [];
         settings.MutedBuddies ??= [];
         // Alte Dateien kennen nur einen Raum („teamKey“ bzw. „roomCode“) und kein „lobbyActive“: der wird der aktive.

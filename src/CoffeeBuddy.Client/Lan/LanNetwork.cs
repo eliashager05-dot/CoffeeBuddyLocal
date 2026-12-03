@@ -107,6 +107,12 @@ public sealed class LanNetwork : IHostedService, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Kein Raum dieses Clients ist mehr im lokalen Netzwerk (Wechsel zu einem Server): Gastgeber-Rolle abgeben,
+    /// damit ein anderer übernimmt. Gesucht wird erst wieder beim nächsten <see cref="ResolveAsync"/>.
+    /// </summary>
+    public Task LeaveAsync() => StopHostingAsync("lokales Netzwerk verlassen");
+
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public async Task StopAsync(CancellationToken cancellationToken)

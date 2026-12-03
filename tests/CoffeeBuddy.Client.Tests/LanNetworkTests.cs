@@ -59,6 +59,22 @@ public sealed class LanNetworkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Switching_to_a_server_hands_hosting_over_to_another_client()
+    {
+        await using var alice = await LanUser.Start(_dir, "alice", "Alice");
+        await Until(() => alice.Lan.IsHosting, "Alice ist Gastgeberin");
+        await using var bob = await LanUser.Start(_dir, "bob", "Bob");
+        await Until(() => Online(bob) == 2, "Bob sieht Alice");
+
+        alice.Settings.SwitchConnection("http://localhost:1");
+        await alice.Connection.ApplyRoomsAsync();
+
+        Assert.False(alice.Lan.IsHosting);
+        await Until(() => bob.Lan.IsHosting, "Bob übernimmt");
+        await Until(() => bob.Connection.Status == ConnectionStatus.Connected && Online(bob) == 1, "Bob ist wieder verbunden");
+    }
+
+    [Fact]
     public async Task RoomApi_accepts_lan_and_rejects_rooms_with_code_there()
     {
         var api = new RoomApi();
@@ -87,13 +103,15 @@ public sealed class LanNetworkTests : IAsyncLifetime
         private IReadOnlyList<BuddyInfo> _buddies = [];
         private int _disposed;
 
-        private LanUser(LanNetwork lan, RoomConnections connection)
+        private LanUser(AppSettings settings, LanNetwork lan, RoomConnections connection)
         {
+            Settings = settings;
             Lan = lan;
             Connection = connection;
             connection.BuddiesChanged += b => { lock (_lock) _buddies = b; };
         }
 
+        public AppSettings Settings { get; }
         public LanNetwork Lan { get; }
         public RoomConnections Connection { get; }
 
@@ -109,7 +127,7 @@ public sealed class LanNetworkTests : IAsyncLifetime
             var settings = new AppSettings { ServerUrl = LocalNetwork.ServerUrl, LobbyActive = true, DisplayName = name };
             var lan = new LanNetwork(cli, NullLogger<LanNetwork>.Instance);
             var connection = new RoomConnections(cli, settings, NullLoggerFactory.Instance, lan);
-            var user = new LanUser(lan, connection);
+            var user = new LanUser(settings, lan, connection);
             await connection.StartAsync(CancellationToken.None);
             await Until(() => connection.Status == ConnectionStatus.Connected, $"{name} verbunden");
             return user;

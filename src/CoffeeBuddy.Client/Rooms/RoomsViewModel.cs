@@ -13,6 +13,8 @@ public sealed class RoomItem(SavedRoom room, bool isActive, ConnectionStatus? st
     public SavedRoom Room { get; } = room;
     public string Name => Room.Name;
     public string ServerUrl => Room.ServerUrl;
+    /// <summary>Adresse zum Anzeigen; „lan“ heißt dort „Lokales Netzwerk“.</summary>
+    public string ServerText => Lan.LocalNetwork.Is(ServerUrl) ? "Lokales Netzwerk" : ServerUrl;
     public string Code => Room.Code;
     /// <summary>Man ist gerade drin (es können mehrere Räume aktiv sein).</summary>
     public bool IsActive { get; } = isActive;
@@ -37,7 +39,8 @@ public sealed class RoomItem(SavedRoom room, bool isActive, ConnectionStatus? st
 /// Raum-Verwaltung: der offene Bereich „Alle“ und gemerkte Räume (betreten, verlassen, Code kopieren, entfernen) sowie ein
 /// Formular zum Beitreten oder Erstellen. Man kann in mehreren Räumen gleichzeitig sein; Änderungen gelten sofort
 /// (<see cref="ApplyRooms"/>), ohne Neustart. Beim ersten Start (<see cref="IsSetup"/>) fragt das Fenster nur nach dem Server
-/// (<see cref="ConnectAsync"/>) und endet mit dem offenen Bereich.
+/// (<see cref="ConnectAsync"/>) und endet mit dem offenen Bereich. Danach lässt sich im Bereich „Verbindung“ wechseln, ob „Alle“
+/// im lokalen Netzwerk oder auf einem Server liegt (<see cref="UseLan"/>, <see cref="ConnectServerAsync"/>).
 /// Ohne WPF-Abhängigkeiten außer <see cref="ICommand"/>; Rückfragen, Zwischenablage und Verbindungen kommen von außen.
 /// </summary>
 public sealed class RoomsViewModel : INotifyPropertyChanged
@@ -51,6 +54,8 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
     private bool _busy, _needsCode;
     private SavedRoom? _added;
     private bool _addedCreated;
+    private bool _lanSelected;
+    private string _connectionServerUrl, _connectionError = "";
 
     public RoomsViewModel(AppSettings settings, CommandLine cli, RoomApi api, bool isSetup)
     {
@@ -58,7 +63,10 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
         _cli = cli;
         _api = api;
         IsSetup = isSetup;
-        _serverUrl = settings.ServerUrl;
+        // Beim Verwalten schlägt „Raum hinzufügen“ einen echten Server vor, nie „lan“ (dort gibt es keine Räume mit Code).
+        _serverUrl = isSetup ? settings.ServerUrl : settings.SuggestedServerUrl;
+        _connectionServerUrl = settings.SuggestedServerUrl;
+        _lanSelected = settings.IsLan;
 
         EnterCommand = new RelayCommand(p => { if (p is RoomItem item) Enter(item.Room); });
         ExitCommand = new RelayCommand(p => { if (p is RoomItem item) Exit(item); });
@@ -69,6 +77,7 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
         ConnectLanCommand = new RelayCommand(_ => { ServerUrl = Lan.LocalNetwork.ServerUrl; NeedsCode = false; _ = ConnectAsync(); });
         CopyAddedCodeCommand = new RelayCommand(_ => { if (_added is { } room) CopyCode(room); });
         UseAddedCommand = new RelayCommand(_ => { if (_added is { } room) Finish(room); });
+        ConnectServerCommand = new RelayCommand(_ => _ = ConnectServerAsync());
         Reload();
     }
 
@@ -107,6 +116,115 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
     public string CreateKey { get => _createKey; set => Set(ref _createKey, value); }
     public string Error { get => _error; private set => Set(ref _error, value); }
     public string Status { get => _status; private set => Set(ref _status, value); }
+
+    // ---------------------------------------------------------------- Verbindung („Alle“)
+
+    /// <summary>„Alle“ liegt gerade im lokalen Netzwerk.</summary>
+    public bool IsLan => _settings.IsLan;
+
+    /// <summary>Umschalter „Lokales Netzwerk“: wechselt sofort (es gibt nichts zu prüfen).</summary>
+    public bool IsLanSelected
+    {
+        get => _lanSelected;
+        set { if (value) UseLan(); }
+    }
+
+    /// <summary>Umschalter „Server“: zeigt nur das Adressfeld; gewechselt wird erst mit <see cref="ConnectServerCommand"/>.</summary>
+    public bool IsServerSelected
+    {
+        get => !_lanSelected;
+        set { if (value) SelectLan(false); }
+    }
+
+    public string ConnectionServerUrl
+    {
+        get => _connectionServerUrl;
+        set { Set(ref _connectionServerUrl, value); OnPropertyChanged(nameof(ConnectServerLabel)); }
+    }
+    public string ConnectionError { get => _connectionError; private set => Set(ref _connectionError, value); }
+
+    /// <summary>Womit „Alle“ gerade verbunden ist.</summary>
+    public string ConnectionText => !_settings.IsConfigured ? "Noch keine Verbindung."
+        : IsLan ? "Aktuell: Lokales Netzwerk – ihr findet euch automatisch, solange ihr im selben Netzwerk seid (z. B. im Büro-WLAN). Einer von euch ist im Hintergrund Gastgeber."
+        : $"Aktuell: Server {_settings.ServerUrl}";
+
+    /// <summary>Server gewählt, aber noch nicht gewechselt: Knopf „Verbinden“ zeigen.</summary>
+    public string ConnectServerLabel => !IsLan && SameServer(ConnectionServerUrl) ? "Erneut verbinden" : "Verbinden";
+
+    public ICommand ConnectServerCommand { get; }
+
+    /// <summary>„Alle“ ins lokale Netzwerk verlegen. Räume mit Code bleiben, wie sie sind.</summary>
+    public void UseLan()
+    {
+        SelectLan(true);
+        if (IsLan && _settings.LobbyActive == true) return;
+        SwitchTo(Lan.LocalNetwork.ServerUrl);
+        Status = "Verbunden über das lokale Netzwerk.";
+    }
+
+    /// <summary>„Alle“ auf den Server <see cref="ConnectionServerUrl"/> verlegen (nach Prüfung des Servers).</summary>
+    public async Task ConnectServerAsync()
+    {
+        if (IsBusy) return;
+        ConnectionError = "";
+        IsBusy = true;
+        try
+        {
+            var room = await _api.ConnectAsync(ConnectionServerUrl);
+            SwitchTo(room.ServerUrl);
+            SelectLan(_settings.IsLan); // „lan“ als Adresse eingetippt
+            if (!_settings.IsLan)
+            {
+                ConnectionServerUrl = room.ServerUrl;
+                if (ServerUrl.Trim().Length == 0 || Lan.LocalNetwork.Is(ServerUrl)) ServerUrl = room.ServerUrl;
+            }
+            Status = _settings.IsLan ? "Verbunden über das lokale Netzwerk." : $"Verbunden mit {room.ServerUrl}.";
+        }
+        catch (RoomApiException ex)
+        {
+            ConnectionError = ex.CodeRequired
+                ? "Dieser Server hat keinen offenen Bereich „Alle“. Tritt unten unter „Raum hinzufügen“ mit einem Raum-Code bei."
+                : ex.Message;
+            if (ex.CodeRequired) ServerUrl = ConnectionServerUrl;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void SwitchTo(string serverUrl)
+    {
+        _settings.SwitchConnection(serverUrl);
+        Save();
+        Reload();
+        OnConnectionChanged();
+        _ = ApplyRooms();
+    }
+
+    private void SelectLan(bool lan)
+    {
+        if (_lanSelected == lan) return;
+        _lanSelected = lan;
+        ConnectionError = "";
+        OnPropertyChanged(nameof(IsLanSelected));
+        OnPropertyChanged(nameof(IsServerSelected));
+    }
+
+    private bool SameServer(string url)
+    {
+        try { return string.Equals(RoomApi.CheckUrl(url), _settings.ServerUrl, StringComparison.OrdinalIgnoreCase); }
+        catch (RoomApiException) { return false; }
+    }
+
+    private void OnConnectionChanged()
+    {
+        OnPropertyChanged(nameof(IsLan));
+        OnPropertyChanged(nameof(ConnectionText));
+        OnPropertyChanged(nameof(ConnectServerLabel));
+    }
+
+    // ---------------------------------------------------------------- Raum hinzufügen
 
     public bool IsJoining
     {

@@ -191,6 +191,41 @@
                 </StackPanel>
             </ContentControl>
 
+            <!-- Verbindung: „Alle“ im lokalen Netzwerk oder auf einem Server (erst nach der Einrichtung) -->
+            <ContentControl Style="{StaticResource Card}" Visibility="{Binding IsManage, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel IsEnabled="{Binding IsIdle}">
+                    <TextBlock Text="VERBINDUNG" Style="{StaticResource Heading}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <RadioButton Content="Lokales Netzwerk" GroupName="connection" Style="{StaticResource ModeToggle}" IsChecked="{Binding IsLanSelected}" />
+                        <RadioButton Content="Server" GroupName="connection" Style="{StaticResource ModeToggle}" IsChecked="{Binding IsServerSelected}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding ConnectionText}" Style="{StaticResource Hint}" Margin="0,0,0,8" />
+
+                    <StackPanel Visibility="{Binding IsServerSelected, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="Server-Adresse" Style="{StaticResource FieldLabel}" />
+                        <TextBox Style="{StaticResource PixelTextBox}" Text="{Binding ConnectionServerUrl, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <TextBlock Text="{Binding ConnectionError}" Foreground="#C8504A" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,8">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <Trigger Property="Text" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+
+                        <WrapPanel>
+                            <Button Content="{Binding ConnectServerLabel}" Style="{StaticResource PrimaryButton}" Command="{Binding ConnectServerCommand}" />
+                        </WrapPanel>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0"
+                               Text="Der Wechsel betrifft „Alle“. Räume mit Code bleiben auf ihrem Server." />
+                </StackPanel>
+            </ContentControl>
+
             <!-- Meine Räume -->
             <ContentControl Style="{StaticResource Card}" Visibility="{Binding HasRooms, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
@@ -210,7 +245,7 @@
                                         </DockPanel>
                                         <DockPanel Margin="0,0,6,8">
                                             <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" Style="{StaticResource Hint}" Margin="8,0,0,0" />
-                                            <TextBlock Text="{Binding ServerUrl}" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                            <TextBlock Text="{Binding ServerText}" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                         </DockPanel>
                                         <WrapPanel>
                                             <Button Content="Betreten" Style="{StaticResource PrimaryButton}"
