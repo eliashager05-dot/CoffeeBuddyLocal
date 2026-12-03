@@ -8,7 +8,7 @@ namespace CoffeeBuddy.Client.Rooms;
 
 /// <summary>Öffnet die Raum-Verwaltung (höchstens ein Fenster, nicht modal) bzw. beim ersten Start modal.</summary>
 public sealed class RoomsController(AppSettings settings, CommandLine cli, RoomApi api, RoomConnections connections,
-    ILogger<RoomsController> logger)
+    Lan.LanNetwork lan, ILogger<RoomsController> logger)
 {
     private RoomsWindow? _window;
 
@@ -22,7 +22,7 @@ public sealed class RoomsController(AppSettings settings, CommandLine cli, RoomA
             _window.Activate();
             return;
         }
-        var window = _window = Create(settings, cli, api, isSetup: false, connections, logger);
+        var window = _window = Create(settings, cli, api, isSetup: false, connections, logger, lan);
         var viewModel = (RoomsViewModel)window.DataContext;
         // Verbindungszustände live nachziehen, solange das Fenster offen ist.
         Action refresh = () => window.Dispatcher.BeginInvoke(viewModel.Reload);
@@ -48,7 +48,7 @@ public sealed class RoomsController(AppSettings settings, CommandLine cli, RoomA
     }
 
     private static RoomsWindow Create(AppSettings settings, CommandLine cli, RoomApi api, bool isSetup,
-        RoomConnections? connections, ILogger logger)
+        RoomConnections? connections, ILogger logger, Lan.LanNetwork? lan = null)
     {
         RoomsWindow? window = null;
         var viewModel = new RoomsViewModel(settings, cli, api, isSetup)
@@ -61,6 +61,13 @@ public sealed class RoomsController(AppSettings settings, CommandLine cli, RoomA
                 try { await connections.ApplyRoomsAsync(); }
                 catch (Exception ex) { logger.LogError(ex, "Räume nicht übernommen"); }
             },
+            LanHostChanged = async () =>
+            {
+                if (lan is null) return;
+                try { await lan.PreferenceChangedAsync(); }
+                catch (Exception ex) { logger.LogError(ex, "Gastgeber-Einstellung nicht übernommen"); }
+            },
+            IsLanHosting = () => lan?.IsHosting == true,
             StatusOf = room => connections?.Rooms.FirstOrDefault(r => r.Room.SameAs(room)) is { Room: not null } r ? r.Status : null,
         };
         window = new RoomsWindow(viewModel);

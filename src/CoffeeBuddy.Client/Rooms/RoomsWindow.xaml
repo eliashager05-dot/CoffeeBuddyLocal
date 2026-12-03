@@ -201,6 +201,15 @@
                     </StackPanel>
                     <TextBlock Text="{Binding ConnectionText}" Style="{StaticResource Hint}" Margin="0,0,0,8" />
 
+                    <StackPanel Visibility="{Binding IsLan, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8">
+                        <CheckBox IsChecked="{Binding LanHost}" FontWeight="Bold" Foreground="#3A2A2E" Cursor="Hand" VerticalContentAlignment="Center">
+                            <TextBlock Text="Dieser PC ist Gastgeber" />
+                        </CheckBox>
+                        <TextBlock Style="{StaticResource Hint}" Margin="20,2,0,0"
+                                   Text="Die anderen verbinden sich dann immer hierher. Sinnvoll, wenn die Firewall nur diesen PC erreichbar lässt. Ist er aus, findet ihr euch nicht." />
+                        <TextBlock Text="{Binding LanHostText}" Style="{StaticResource Hint}" Margin="20,2,0,0" />
+                    </StackPanel>
+
                     <StackPanel Visibility="{Binding IsServerSelected, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Text="Server-Adresse" Style="{StaticResource FieldLabel}" />
                         <TextBox Style="{StaticResource PixelTextBox}" Text="{Binding ConnectionServerUrl, UpdateSourceTrigger=PropertyChanged}" />

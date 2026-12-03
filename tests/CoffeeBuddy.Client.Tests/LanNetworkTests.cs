@@ -75,6 +75,29 @@ public sealed class LanNetworkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Fixed_host_takes_over_and_everyone_reconnects_to_it()
+    {
+        await using var alice = await LanUser.Start(_dir, "alice", "Alice");
+        await Until(() => alice.Lan.IsHosting, "Alice ist Gastgeberin");
+        await using var bob = await LanUser.Start(_dir, "bob", "Bob");
+        await Until(() => Online(alice) == 2 && Online(bob) == 2, "beide sehen sich");
+        Assert.False(bob.Lan.IsHosting);
+
+        bob.Settings.LanHost = true;
+        await bob.Lan.PreferenceChangedAsync();
+
+        await Until(() => bob.Lan.IsHosting && !alice.Lan.IsHosting, "Bob ist fester Gastgeber, Alice tritt zurück");
+        await Until(() => Online(alice) == 2 && Online(bob) == 2, "beide sehen sich wieder");
+
+        // Startet Alice neu, wird sie nicht wieder Gastgeberin, obwohl Bob jünger ist.
+        await alice.DisposeAsync();
+        await using var alice2 = await LanUser.Start(_dir, "alice", "Alice");
+        await Until(() => Online(alice2) == 2, "Alice sieht Bob");
+        Assert.False(alice2.Lan.IsHosting);
+        Assert.True(bob.Lan.IsHosting);
+    }
+
+    [Fact]
     public void Lan_connections_never_go_through_the_system_proxy()
     {
         var options = new Microsoft.AspNetCore.Http.Connections.Client.HttpConnectionOptions();
@@ -140,7 +163,7 @@ public sealed class LanNetworkTests : IAsyncLifetime
             var cli = new CommandLine(id, Path.Combine(dir, id), null, false);
             Directory.CreateDirectory(cli.DataDir);
             var settings = new AppSettings { ServerUrl = LocalNetwork.ServerUrl, LobbyActive = true, DisplayName = name };
-            var lan = new LanNetwork(cli, NullLogger<LanNetwork>.Instance);
+            var lan = new LanNetwork(cli, NullLogger<LanNetwork>.Instance, settings);
             var connection = new RoomConnections(cli, settings, NullLoggerFactory.Instance, lan);
             var user = new LanUser(settings, lan, connection);
             await connection.StartAsync(CancellationToken.None);

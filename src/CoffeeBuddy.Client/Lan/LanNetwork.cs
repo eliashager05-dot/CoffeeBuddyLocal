@@ -35,6 +35,8 @@ public static class LocalNetwork
 /// <item>Gibt es (z. B. nach gleichzeitigem Start) zwei Gastgeber, bleibt der ältere; der jüngere hört auf und seine
 /// Verbindungen suchen neu (<see cref="BuddyConnection"/> fragt bei jedem Verbindungsversuch <see cref="ResolveAsync"/>).</item>
 /// <item>Beendet sich der Gastgeber, meldet er sich mit „BYE“ ab; ein anderer Client übernimmt.</item>
+/// <item>„Dieser PC ist Gastgeber“ (<see cref="AppSettings.LanHost"/>): wird sofort Gastgeber und geht allen anderen vor –
+/// für Netze, in denen die Firewall nur auf manchen PCs eingehende Verbindungen zulässt.</item>
 /// </list>
 /// Die Daten des Gastgebers (Profile, Avatare) liegen in <c>&lt;data&gt;/lan-server.db</c>; den eigenen Avatar bringt jeder
 /// Client beim Beitreten ohnehin mit (<see cref="RoomConnections"/>).
@@ -50,6 +52,7 @@ public sealed class LanNetwork : IHostedService, IAsyncDisposable
     private static readonly TimeSpan AskWait = TimeSpan.FromMilliseconds(1500);
 
     private readonly string _dataDir;
+    private readonly AppSettings? _settings;
     private readonly ILogger _logger;
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _resolve = new(1, 1);
@@ -65,11 +68,15 @@ public sealed class LanNetwork : IHostedService, IAsyncDisposable
     private long _hostingSince;
     private int _disposed;
 
-    public LanNetwork(CommandLine cli, ILogger<LanNetwork> logger)
+    public LanNetwork(CommandLine cli, ILogger<LanNetwork> logger, AppSettings? settings = null)
     {
         _dataDir = cli.DataDir;
+        _settings = settings;
         _logger = logger;
     }
+
+    /// <summary>„Dieser PC ist Gastgeber“: immer selbst Gastgeber, vor allen anderen.</summary>
+    private bool Preferred => _settings?.LanHost == true;
 
     /// <summary>Dieser Client ist gerade Gastgeber.</summary>
     public bool IsHosting
@@ -87,6 +94,8 @@ public sealed class LanNetwork : IHostedService, IAsyncDisposable
         await _resolve.WaitAsync(ct);
         try
         {
+            // Fester Gastgeber: nicht suchen, sondern gleich selbst anbieten (ein älterer fester Gastgeber gewinnt trotzdem).
+            if (Preferred) await StartHostingAsync(ct);
             if (Best() is { } known) return known;
 
             await AskAsync();
@@ -112,6 +121,28 @@ public sealed class LanNetwork : IHostedService, IAsyncDisposable
     /// damit ein anderer übernimmt. Gesucht wird erst wieder beim nächsten <see cref="ResolveAsync"/>.
     /// </summary>
     public Task LeaveAsync() => StopHostingAsync("lokales Netzwerk verlassen");
+
+    /// <summary>
+    /// „Dieser PC ist Gastgeber“ wurde umgeschaltet. Eingeschaltet und im lokalen Netzwerk unterwegs: sofort Gastgeber werden;
+    /// andere Gastgeber sehen die Ankündigung und treten zurück, ihre Verbindungen suchen neu und landen hier.
+    /// Ausgeschaltet: man bleibt Gastgeber, bis ein anderer vorgeht oder die App endet (sonst bräche alles ab).
+    /// </summary>
+    public async Task PreferenceChangedAsync()
+    {
+        bool listening;
+        lock (_lock) listening = _udp is not null;
+        if (!listening) return; // nicht im lokalen Netzwerk; beim nächsten ResolveAsync zählt die Einstellung
+        await _resolve.WaitAsync();
+        try
+        {
+            if (Preferred) await StartHostingAsync(CancellationToken.None);
+        }
+        finally
+        {
+            _resolve.Release();
+        }
+        await AnnounceAsync();
+    }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -145,8 +176,8 @@ public sealed class LanNetwork : IHostedService, IAsyncDisposable
             Prune();
             var candidates = _hosts.Values.ToList();
             if (_server is not null)
-                candidates.Add(new Peer(_id, $"http://127.0.0.1:{_serverPort}", _hostingSince, DateTimeOffset.UtcNow));
-            return candidates.OrderBy(p => p.Since).ThenBy(p => p.Id, StringComparer.Ordinal).FirstOrDefault()?.Url;
+                candidates.Add(new Peer(_id, $"http://127.0.0.1:{_serverPort}", _hostingSince, DateTimeOffset.UtcNow, Preferred));
+            return candidates.OrderBy(p => p, Rank.Instance).FirstOrDefault()?.Url;
         }
     }
 
@@ -227,18 +258,19 @@ public sealed class LanNetwork : IHostedService, IAsyncDisposable
                 var id = parts[3];
                 if (id == _id) return;
                 var address = from.Address.IsIPv4MappedToIPv6 ? from.Address.MapToIPv4() : from.Address;
-                var peer = new Peer(id, $"http://{address}:{port}", since, DateTimeOffset.UtcNow);
+                var preferred = parts.Length >= 6 && parts[5] == "1"; // ältere Versionen schicken das Feld nicht
+                var peer = new Peer(id, $"http://{address}:{port}", since, DateTimeOffset.UtcNow, preferred);
                 bool yield;
                 lock (_lock)
                 {
                     if (!_hosts.ContainsKey(id))
                         _logger.LogInformation("Lokales Netzwerk: Gastgeber gefunden unter {Url}", peer.Url);
                     _hosts[id] = peer;
-                    // Zwei Gastgeber: der ältere bleibt.
+                    // Zwei Gastgeber: ein fester geht vor, sonst bleibt der ältere.
                     yield = _server is not null
-                            && (since < _hostingSince || since == _hostingSince && string.CompareOrdinal(id, _id) < 0);
+                            && Rank.Instance.Compare(peer, new Peer(_id, "", _hostingSince, DateTimeOffset.UtcNow, Preferred)) < 0;
                 }
-                if (yield) _ = StopHostingAsync($"älterer Gastgeber unter {peer.Url}");
+                if (yield) _ = StopHostingAsync(preferred ? $"fester Gastgeber unter {peer.Url}" : $"älterer Gastgeber unter {peer.Url}");
                 break;
             }
 
@@ -266,7 +298,7 @@ public sealed class LanNetwork : IHostedService, IAsyncDisposable
             port = _serverPort;
             since = _hostingSince;
         }
-        return BroadcastAsync(string.Create(CultureInfo.InvariantCulture, $"{Prefix} HOST {port} {_id} {since}"));
+        return BroadcastAsync(string.Create(CultureInfo.InvariantCulture, $"{Prefix} HOST {port} {_id} {since} {(Preferred ? 1 : 0)}"));
     }
 
     private async Task AnnounceLoopAsync(CancellationToken ct)
@@ -402,5 +434,19 @@ public sealed class LanNetwork : IHostedService, IAsyncDisposable
         await server.DisposeAsync();
     }
 
-    private sealed record Peer(string Id, string Url, long Since, DateTimeOffset LastSeen);
+    private sealed record Peer(string Id, string Url, long Since, DateTimeOffset LastSeen, bool Preferred);
+
+    /// <summary>Wer Gastgeber bleibt: fester Gastgeber vor allen anderen, dann der ältere, bei Gleichstand die kleinere Id.</summary>
+    private sealed class Rank : IComparer<Peer>
+    {
+        public static readonly Rank Instance = new();
+
+        public int Compare(Peer? a, Peer? b)
+        {
+            if (a is null || b is null) return a is null ? (b is null ? 0 : 1) : -1;
+            if (a.Preferred != b.Preferred) return a.Preferred ? -1 : 1;
+            var since = a.Since.CompareTo(b.Since);
+            return since != 0 ? since : string.CompareOrdinal(a.Id, b.Id);
+        }
+    }
 }

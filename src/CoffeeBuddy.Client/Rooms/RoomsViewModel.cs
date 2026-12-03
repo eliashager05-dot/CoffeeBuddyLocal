@@ -153,6 +153,31 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
 
     public ICommand ConnectServerCommand { get; }
 
+    /// <summary>„Dieser PC ist Gastgeber“: die anderen verbinden sich immer hierher (gespeichert, gilt sofort).</summary>
+    public bool LanHost
+    {
+        get => _settings.LanHost;
+        set
+        {
+            if (_settings.LanHost == value) return;
+            _settings.LanHost = value;
+            Save();
+            OnPropertyChanged();
+            Status = value
+                ? "Dieser PC ist jetzt Gastgeber. Die anderen verbinden sich in den nächsten Sekunden neu."
+                : "Gastgeber wird wieder automatisch bestimmt.";
+            _ = LanHostChanged();
+        }
+    }
+
+    /// <summary>Meldet die geänderte Einstellung <see cref="LanHost"/> an das lokale Netzwerk.</summary>
+    public Func<Task> LanHostChanged { get; init; } = () => Task.CompletedTask;
+    /// <summary>Dieser PC ist gerade Gastgeber im lokalen Netzwerk (für die Anzeige).</summary>
+    public Func<bool> IsLanHosting { get; init; } = () => false;
+
+    /// <summary>Im lokalen Netzwerk: wer gerade Gastgeber ist.</summary>
+    public string LanHostText => IsLanHosting() ? "Dieser PC ist gerade Gastgeber." : "Gastgeber ist gerade ein anderer PC.";
+
     /// <summary>„Alle“ ins lokale Netzwerk verlegen. Räume mit Code bleiben, wie sie sind.</summary>
     public void UseLan()
     {
@@ -222,6 +247,7 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsLan));
         OnPropertyChanged(nameof(ConnectionText));
         OnPropertyChanged(nameof(ConnectServerLabel));
+        OnPropertyChanged(nameof(LanHostText));
     }
 
     // ---------------------------------------------------------------- Raum hinzufügen
@@ -425,6 +451,7 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
                 Rooms.Add(new RoomItem(room, room.Active, StatusOf(room)));
         OnPropertyChanged(nameof(HasRooms));
         OnPropertyChanged(nameof(AddedCanSwitch));
+        OnPropertyChanged(nameof(LanHostText)); // Gastgeber kann gewechselt haben (Reload kommt bei jeder Zustandsänderung)
     }
 
     private void Save() => _settings.Save(_cli.DataDir);
