@@ -28,7 +28,6 @@
   <ItemGroup>
     <PackageReference Include="H.NotifyIcon.Wpf" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Velopack" />
     <PackageReference Include="XamlAnimatedGif" />
   </ItemGroup>
@@ -36,6 +35,16 @@
   <ItemGroup>
     <ProjectReference Include="..\CoffeeBuddy.Shared\CoffeeBuddy.Shared.csproj" />
     <ProjectReference Include="..\CoffeeBuddy.Avatar\CoffeeBuddy.Avatar.csproj" />
+  </ItemGroup>
+
+  <!-- Lokales Netzwerk ohne Server: ein Client startet den Server im eigenen Prozess (Lan/LanNetwork.cs).
+       Der Server wird nur als Bibliothek genutzt, daher darf er framework-abhängig bleiben, während der Client self-contained ist. -->
+  <PropertyGroup>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\CoffeeBuddy.Server\CoffeeBuddy.Server.csproj" />
   </ItemGroup>
 
 </Project>

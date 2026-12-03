@@ -15,43 +15,64 @@ public enum ConnectionStatus { Disconnected, Connecting, Connected }
 /// </summary>
 public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
 {
-    private readonly HubConnection _hub;
+    /// <summary>null nur, solange im lokalen Netzwerk noch kein Gastgeber gefunden ist.</summary>
+    private volatile HubConnection? _hub;
+    /// <summary>Adresse, zu der <see cref="_hub"/> verbindet.</summary>
+    private string _url;
     private volatile Profile _me;
     private readonly ILogger<BuddyConnection> _logger;
+    private readonly Action<Microsoft.AspNetCore.Http.Connections.Client.HttpConnectionOptions>? _configureHttp;
+    private readonly Func<CancellationToken, Task<string>>? _resolveServer;
     private readonly CancellationTokenSource _stop = new();
     private Task _runLoop = Task.CompletedTask;
 
     /// <param name="configureHttp">Zusätzliche Verbindungsoptionen (Tests: Handler des TestServers).</param>
+    /// <param name="resolveServer">
+    /// Lokales Netzwerk (<see cref="Lan.LanNetwork"/>): liefert vor jedem Verbindungsversuch die Adresse des aktuellen
+    /// Gastgebers. Dann gibt es kein automatisches Wiederverbinden zur alten Adresse, sondern es wird jedes Mal neu gesucht.
+    /// </param>
     public BuddyConnection(SavedRoom room, Profile me, ILogger<BuddyConnection> logger,
-        Action<Microsoft.AspNetCore.Http.Connections.Client.HttpConnectionOptions>? configureHttp = null)
+        Action<Microsoft.AspNetCore.Http.Connections.Client.HttpConnectionOptions>? configureHttp = null,
+        Func<CancellationToken, Task<string>>? resolveServer = null)
     {
         _logger = logger;
         Room = room;
         _me = me;
-        _hub = new HubConnectionBuilder()
-            .WithUrl(room.ServerUrl.TrimEnd('/') + HubRoutes.Buddy, o =>
+        _configureHttp = configureHttp;
+        _resolveServer = resolveServer;
+        _url = room.ServerUrl;
+        if (resolveServer is null) _hub = CreateHub(_url);
+    }
+
+    private HubConnection CreateHub(string serverUrl)
+    {
+        var room = Room;
+        var builder = new HubConnectionBuilder()
+            .WithUrl(serverUrl.TrimEnd('/') + HubRoutes.Buddy, o =>
             {
                 // Ohne Code landet man im offenen Bereich „Alle“.
                 if (!room.IsLobby) o.Headers[HubRoutes.RoomCodeHeader] = room.Code;
-                configureHttp?.Invoke(o);
+                _configureHttp?.Invoke(o);
             })
-            .AddJsonProtocol(o => CoffeeBuddyJson.Configure(o.PayloadSerializerOptions))
-            .WithAutomaticReconnect(new ReconnectPolicy())
-            .Build();
+            .AddJsonProtocol(o => CoffeeBuddyJson.Configure(o.PayloadSerializerOptions));
+        if (_resolveServer is null) builder.WithAutomaticReconnect(new ReconnectPolicy());
+        var hub = builder.Build();
 
-        _hub.On<IReadOnlyList<BuddyInfo>>(nameof(IBuddyClient.BuddiesChanged), b => BuddiesChanged?.Invoke(b));
-        _hub.On<BuddyRequest>(nameof(IBuddyClient.ReceiveRequest), r => RequestReceived?.Invoke(r));
-        _hub.On<Guid>(nameof(IBuddyClient.RequestWithdrawn), id => RequestWithdrawn?.Invoke(id));
-        _hub.On<Guid, string, DeliveryState>(nameof(IBuddyClient.RecipientStatus), (id, who, s) => RecipientStatus?.Invoke(id, who, s));
-        _hub.On<Guid, BuddyResponse>(nameof(IBuddyClient.ReceiveResponse), (id, r) => ResponseReceived?.Invoke(id, r));
-        _hub.On<Guid, DateTimeOffset, string>(nameof(IBuddyClient.LaterConfirmed), (id, at, with) => LaterConfirmed?.Invoke(id, at, with));
-        _hub.On<Guid, string, string>(nameof(IBuddyClient.Reminder), (id, with, type) => Reminder?.Invoke(id, with, type));
-        _hub.On<BuddyMessage>(nameof(IBuddyClient.ReceiveMessage), m => MessageReceived?.Invoke(m));
+        hub.On<IReadOnlyList<BuddyInfo>>(nameof(IBuddyClient.BuddiesChanged), b => BuddiesChanged?.Invoke(b));
+        hub.On<BuddyRequest>(nameof(IBuddyClient.ReceiveRequest), r => RequestReceived?.Invoke(r));
+        hub.On<Guid>(nameof(IBuddyClient.RequestWithdrawn), id => RequestWithdrawn?.Invoke(id));
+        hub.On<Guid, string, DeliveryState>(nameof(IBuddyClient.RecipientStatus), (id, who, s) => RecipientStatus?.Invoke(id, who, s));
+        hub.On<Guid, BuddyResponse>(nameof(IBuddyClient.ReceiveResponse), (id, r) => ResponseReceived?.Invoke(id, r));
+        hub.On<Guid, DateTimeOffset, string>(nameof(IBuddyClient.LaterConfirmed), (id, at, with) => LaterConfirmed?.Invoke(id, at, with));
+        hub.On<Guid, string, string>(nameof(IBuddyClient.Reminder), (id, with, type) => Reminder?.Invoke(id, with, type));
+        hub.On<BuddyMessage>(nameof(IBuddyClient.ReceiveMessage), m => MessageReceived?.Invoke(m));
 
-        _hub.Reconnecting += _ => { SetStatus(ConnectionStatus.Connecting); return Task.CompletedTask; };
-        _hub.Reconnected += async _ => await JoinAsync();
-        _hub.Closed += ex =>
+        hub.Reconnecting += _ => { SetStatus(ConnectionStatus.Connecting); return Task.CompletedTask; };
+        hub.Reconnected += async _ => await JoinAsync();
+        hub.Closed += ex =>
         {
+            // Eine ersetzte Verbindung (anderer Gastgeber) meldet sich hier nicht mehr.
+            if (!ReferenceEquals(hub, _hub)) return Task.CompletedTask;
             SetStatus(ConnectionStatus.Disconnected);
             if (!_stop.IsCancellationRequested)
             {
@@ -60,6 +81,21 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
             }
             return Task.CompletedTask;
         };
+        return hub;
+    }
+
+    /// <summary>Lokales Netzwerk: auf den gefundenen Gastgeber umstellen (neue Verbindung, wenn sich die Adresse geändert hat).</summary>
+    private async Task UseServerAsync(string url)
+    {
+        if (_hub is not null && string.Equals(url, _url, StringComparison.OrdinalIgnoreCase)) return;
+        var old = _hub;
+        _url = url;
+        _hub = CreateHub(url);
+        _logger.LogInformation("{Room}: verbinde mit {Url}", Room.Name, url);
+        if (old is not null)
+        {
+            try { await old.DisposeAsync(); } catch (Exception ex) { _logger.LogDebug(ex, "Alte Verbindung nicht sauber beendet"); }
+        }
     }
 
     /// <summary>Raum dieser Verbindung (wie beim Start übergeben).</summary>
@@ -79,57 +115,57 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     public event Action<BuddyMessage>? MessageReceived;
 
     /// <summary>Direkter Zugriff auf Hub-Methoden für Features (z. B. <c>InvokeAsync&lt;string&gt;("Ping")</c>).</summary>
-    public HubConnection Hub => _hub;
+    public HubConnection Hub => _hub ?? throw new InvalidOperationException("Nicht verbunden");
 
     /// <summary>Raum laut Server (Name kann sich geändert haben).</summary>
-    public Task<RoomInfo> GetRoomAsync() => _hub.InvokeAsync<RoomInfo>(nameof(IBuddyHub.GetRoom));
+    public Task<RoomInfo> GetRoomAsync() => Hub.InvokeAsync<RoomInfo>(nameof(IBuddyHub.GetRoom));
 
-    public Task<string> PingAsync() => _hub.InvokeAsync<string>(nameof(IBuddyHub.Ping));
+    public Task<string> PingAsync() => Hub.InvokeAsync<string>(nameof(IBuddyHub.Ping));
 
     public Task<IReadOnlyList<RequestType>> GetRequestTypesAsync() =>
-        _hub.InvokeAsync<IReadOnlyList<RequestType>>(nameof(IBuddyHub.GetRequestTypes));
+        Hub.InvokeAsync<IReadOnlyList<RequestType>>(nameof(IBuddyHub.GetRequestTypes));
 
     public Task<SendResult> SendRequestAsync(string typeId, string[]? targets) =>
-        _hub.InvokeAsync<SendResult>(nameof(IBuddyHub.SendRequest), typeId, targets);
+        Hub.InvokeAsync<SendResult>(nameof(IBuddyHub.SendRequest), typeId, targets);
 
     public Task WithdrawRequestAsync(Guid requestId) =>
-        _hub.InvokeAsync(nameof(IBuddyHub.WithdrawRequest), requestId);
+        Hub.InvokeAsync(nameof(IBuddyHub.WithdrawRequest), requestId);
 
     public Task RespondAsync(Guid requestId, ResponseKind kind, int? laterMinutes) =>
-        _hub.InvokeAsync(nameof(IBuddyHub.Respond), requestId, kind, laterMinutes);
+        Hub.InvokeAsync(nameof(IBuddyHub.Respond), requestId, kind, laterMinutes);
 
     public Task AcceptLaterAsync(Guid requestId, string responderId) =>
-        _hub.InvokeAsync(nameof(IBuddyHub.AcceptLater), requestId, responderId);
+        Hub.InvokeAsync(nameof(IBuddyHub.AcceptLater), requestId, responderId);
 
     public Task SetMutedAsync(string buddyId, bool muted) =>
-        _hub.InvokeAsync(nameof(IBuddyHub.SetMuted), buddyId, muted);
+        Hub.InvokeAsync(nameof(IBuddyHub.SetMuted), buddyId, muted);
 
     public Task SaveAvatarAsync(AvatarRecipe recipe) =>
-        _hub.InvokeAsync(nameof(IBuddyHub.SaveAvatar), recipe);
+        Hub.InvokeAsync(nameof(IBuddyHub.SaveAvatar), recipe);
 
     public Task<IReadOnlyList<string>> GetUnlocksAsync() =>
-        _hub.InvokeAsync<IReadOnlyList<string>>(nameof(IBuddyHub.GetUnlocks));
+        Hub.InvokeAsync<IReadOnlyList<string>>(nameof(IBuddyHub.GetUnlocks));
 
     public Task<RedeemResult> RedeemUnlockCodeAsync(string code) =>
-        _hub.InvokeAsync<RedeemResult>(nameof(IBuddyHub.RedeemUnlockCode), code);
+        Hub.InvokeAsync<RedeemResult>(nameof(IBuddyHub.RedeemUnlockCode), code);
 
     public Task<MessageResult> SendMessageAsync(string[] targets, Emotion emotion, string text, string? gifId = null) =>
         gifId is null
-            ? _hub.InvokeAsync<MessageResult>(nameof(IBuddyHub.SendMessage), targets, emotion, text)
-            : _hub.InvokeAsync<MessageResult>(nameof(IBuddyHub.SendGifMessage), targets, emotion, text, gifId);
+            ? Hub.InvokeAsync<MessageResult>(nameof(IBuddyHub.SendMessage), targets, emotion, text)
+            : Hub.InvokeAsync<MessageResult>(nameof(IBuddyHub.SendGifMessage), targets, emotion, text, gifId);
 
     public Task<IReadOnlyList<GifInfo>> SearchGifsAsync(string query) =>
-        _hub.InvokeAsync<IReadOnlyList<GifInfo>>(nameof(IBuddyHub.SearchGifs), query);
+        Hub.InvokeAsync<IReadOnlyList<GifInfo>>(nameof(IBuddyHub.SearchGifs), query);
 
     public async Task SetDisplayNameAsync(string displayName)
     {
         if (_me.DisplayName == displayName) return;
         _me = _me with { DisplayName = displayName };
-        if (_hub.State == HubConnectionState.Connected) await JoinAsync();
+        if (_hub?.State == HubConnectionState.Connected) await JoinAsync();
     }
 
     public Task SetPresenceAsync(PresenceState state) =>
-        _hub.InvokeAsync(nameof(IBuddyHub.SetPresence), state);
+        Hub.InvokeAsync(nameof(IBuddyHub.SetPresence), state);
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -140,7 +176,7 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         await _stop.CancelAsync();
-        try { await _hub.StopAsync(cancellationToken); } catch (Exception ex) { _logger.LogDebug(ex, "Stop fehlgeschlagen"); }
+        try { if (_hub is { } hub) await hub.StopAsync(cancellationToken); } catch (Exception ex) { _logger.LogDebug(ex, "Stop fehlgeschlagen"); }
         try { await _runLoop; } catch (OperationCanceledException) { }
     }
 
@@ -150,18 +186,19 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         for (long attempt = 0; !ct.IsCancellationRequested; attempt++)
         {
             await Task.Delay(ReconnectPolicy.DelayFor(attempt), ct);
-            if (_hub.State != HubConnectionState.Disconnected) return;
+            if (_hub is { State: not HubConnectionState.Disconnected }) return;
             SetStatus(ConnectionStatus.Connecting);
             try
             {
-                await _hub.StartAsync(ct);
+                if (_resolveServer is not null) await UseServerAsync(await _resolveServer(ct));
+                await Hub.StartAsync(ct);
                 await JoinAsync();
                 return;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception ex)
             {
-                _logger.LogWarning("Verbindung zu {Room} ({Url}) fehlgeschlagen: {Message}", Room.Name, Room.ServerUrl, ex.Message);
+                _logger.LogWarning("Verbindung zu {Room} ({Url}) fehlgeschlagen: {Message}", Room.Name, _url, ex.Message);
                 SetStatus(ConnectionStatus.Disconnected);
             }
         }
@@ -171,7 +208,7 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     {
         try
         {
-            var buddies = await _hub.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), _me);
+            var buddies = await Hub.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), _me);
             _logger.LogInformation("Angemeldet als {UserId} in {Room}, {Count} online", _me.UserId, Room.Name, buddies.Count);
             SetStatus(ConnectionStatus.Connected);
             BuddiesChanged?.Invoke(buddies);
@@ -197,7 +234,7 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _stop.Cancel();
-        await _hub.DisposeAsync();
+        if (_hub is { } hub) await hub.DisposeAsync();
         _stop.Dispose();
     }
 }

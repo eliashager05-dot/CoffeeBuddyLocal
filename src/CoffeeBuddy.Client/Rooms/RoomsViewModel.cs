@@ -66,6 +66,7 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
         RemoveCommand = new RelayCommand(p => { if (p is RoomItem item) Remove(item); });
         SubmitCommand = new RelayCommand(_ => _ = SubmitAsync());
         ConnectCommand = new RelayCommand(_ => _ = ConnectAsync());
+        ConnectLanCommand = new RelayCommand(_ => { ServerUrl = Lan.LocalNetwork.ServerUrl; NeedsCode = false; _ = ConnectAsync(); });
         CopyAddedCodeCommand = new RelayCommand(_ => { if (_added is { } room) CopyCode(room); });
         UseAddedCommand = new RelayCommand(_ => { if (_added is { } room) Finish(room); });
         Reload();
@@ -161,6 +162,8 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
     public ICommand CopyAddedCodeCommand { get; }
     public ICommand UseAddedCommand { get; }
     public ICommand ConnectCommand { get; }
+    /// <summary>Erster Start: ohne Server, im lokalen Netzwerk (<see cref="Lan.LocalNetwork"/>).</summary>
+    public ICommand ConnectLanCommand { get; }
 
     /// <summary>Erster Start: Server prüfen und in den offenen Bereich „Alle“ gehen (oder mit Code in einen Raum).</summary>
     public async Task ConnectAsync()

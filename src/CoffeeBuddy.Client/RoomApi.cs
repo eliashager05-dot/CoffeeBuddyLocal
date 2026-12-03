@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using CoffeeBuddy.Client.Lan;
 using CoffeeBuddy.Shared;
 
 namespace CoffeeBuddy.Client;
@@ -21,6 +22,8 @@ public sealed class RoomApi(HttpMessageHandler? handler = null)
     public async Task<SavedRoom> ConnectAsync(string serverUrl, CancellationToken ct = default)
     {
         var url = CheckUrl(serverUrl);
+        // Lokales Netzwerk: kein Server zu prüfen, den Gastgeber sucht die Verbindung selbst (Lan.LanNetwork).
+        if (LocalNetwork.Is(url)) return SavedRoom.Lobby(LocalNetwork.ServerUrl);
         using var client = CreateClient(url);
         using var request = new HttpRequestMessage(HttpMethod.Get, RoomRoutes.Current);
         using var response = await SendAsync(client, request, url, ct);
@@ -36,6 +39,7 @@ public sealed class RoomApi(HttpMessageHandler? handler = null)
     public async Task<SavedRoom> JoinAsync(string serverUrl, string code, CancellationToken ct = default)
     {
         var url = CheckUrl(serverUrl);
+        if (LocalNetwork.Is(url)) throw new RoomApiException(LanRoomsUnsupported);
         code = code.Trim();
         if (code.Length == 0) throw new RoomApiException("Bitte den Raum-Code eingeben.");
 
@@ -55,6 +59,7 @@ public sealed class RoomApi(HttpMessageHandler? handler = null)
     public async Task<SavedRoom> CreateAsync(string serverUrl, string name, string? createKey = null, CancellationToken ct = default)
     {
         var url = CheckUrl(serverUrl);
+        if (LocalNetwork.Is(url)) throw new RoomApiException(LanRoomsUnsupported);
         name = name.Trim();
         if (name.Length == 0) throw new RoomApiException("Bitte einen Namen für den Raum eingeben.");
 
@@ -76,11 +81,16 @@ public sealed class RoomApi(HttpMessageHandler? handler = null)
         return new SavedRoom(url, room.Code, room.Name);
     }
 
-    /// <summary>Ergänzt fehlendes <c>https://</c> und prüft, dass es eine http(s)-Adresse ist.</summary>
+    private const string LanRoomsUnsupported =
+        "Im lokalen Netzwerk gibt es nur den offenen Bereich „Alle“. Räume mit Code brauchen einen Coffee-Buddy-Server.";
+
+    /// <summary>Ergänzt fehlendes <c>https://</c> und prüft, dass es eine http(s)-Adresse ist.
+    /// <see cref="LocalNetwork.ServerUrl"/> („lan“) steht für das lokale Netzwerk ohne Server.</summary>
     public static string CheckUrl(string serverUrl)
     {
         var url = AppSettings.NormalizeUrl(serverUrl);
         if (url.Length == 0) throw new RoomApiException("Bitte die Server-Adresse eingeben.");
+        if (LocalNetwork.Is(url)) return LocalNetwork.ServerUrl;
         if (!url.Contains("://", StringComparison.Ordinal)) url = "https://" + url;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
             throw new RoomApiException("Die Server-Adresse ist ungültig (Beispiel: https://coffee.example.org).");

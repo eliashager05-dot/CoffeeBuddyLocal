@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using CoffeeBuddy.Client.Lan;
 using CoffeeBuddy.Shared;
 using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +33,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     private readonly ILoggerFactory _loggers;
     private readonly ILogger _logger;
     private readonly Action<HttpConnectionOptions>? _configureHttp;
+    /// <summary>Für Räume im lokalen Netzwerk (<see cref="LocalNetwork"/>); null = gibt es nicht (Tests).</summary>
+    private readonly LanNetwork? _lan;
     private readonly Lock _lock = new();
     private readonly Lock _publishLock = new();
     private readonly SemaphoreSlim _apply = new(1, 1);
@@ -53,19 +56,21 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     private bool _started;
     private int _disposed;
 
-    public RoomConnections(CommandLine cli, AppSettings settings, ILoggerFactory loggers)
-        : this(cli, settings, loggers, configureHttp: null)
+    public RoomConnections(CommandLine cli, AppSettings settings, ILoggerFactory loggers, LanNetwork? lan = null)
+        : this(cli, settings, loggers, configureHttp: null, lan)
     {
     }
 
     /// <param name="configureHttp">Zusätzliche Verbindungsoptionen (Tests: Handler des TestServers).</param>
-    internal RoomConnections(CommandLine cli, AppSettings settings, ILoggerFactory loggers, Action<HttpConnectionOptions>? configureHttp)
+    internal RoomConnections(CommandLine cli, AppSettings settings, ILoggerFactory loggers, Action<HttpConnectionOptions>? configureHttp,
+        LanNetwork? lan = null)
     {
         _cli = cli;
         _settings = settings;
         _loggers = loggers;
         _logger = loggers.CreateLogger<RoomConnections>();
         _configureHttp = configureHttp;
+        _lan = lan;
         _me = new Profile(cli.UserId, settings.DisplayName);
     }
 
@@ -174,7 +179,9 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
 
     private Member Create(SavedRoom room)
     {
-        var connection = new BuddyConnection(room, _me, _loggers.CreateLogger<BuddyConnection>(), _configureHttp);
+        // Lokales Netzwerk: die Adresse des Gastgebers wird vor jedem Verbindungsversuch neu gesucht.
+        Func<CancellationToken, Task<string>>? resolve = _lan is { } lan && LocalNetwork.Is(room.ServerUrl) ? lan.ResolveAsync : null;
+        var connection = new BuddyConnection(room, _me, _loggers.CreateLogger<BuddyConnection>(), _configureHttp, resolve);
         var m = new Member(connection);
 
         connection.StatusChanged += s => OnStatus(m, s);
@@ -662,6 +669,9 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
 public static class BuddyConnectionServiceCollectionExtensions
 {
     public static IServiceCollection AddBuddyConnection(this IServiceCollection services) => services
+        // Vor RoomConnections, damit es beim Beenden danach stoppt (Gastgeber erst, wenn die eigenen Verbindungen zu sind).
+        .AddSingleton<LanNetwork>()
+        .AddHostedService(sp => sp.GetRequiredService<LanNetwork>())
         .AddSingleton<RoomConnections>()
         .AddSingleton<IBuddyConnection>(sp => sp.GetRequiredService<RoomConnections>())
         .AddHostedService(sp => sp.GetRequiredService<RoomConnections>());

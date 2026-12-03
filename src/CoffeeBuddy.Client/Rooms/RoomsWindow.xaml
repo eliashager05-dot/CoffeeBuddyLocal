@@ -140,6 +140,8 @@
                     <TextBlock Text="WILLKOMMEN!" Style="{StaticResource Heading}" />
                     <TextBlock TextWrapping="Wrap" Margin="0,0,0,12"
                                Text="Gib die Adresse deines Coffee-Buddy-Servers ein. Danach siehst du alle, die dort online sind. Eigene Räume kannst du später im Tray-Menü unter „Räume …“ erstellen oder ihnen beitreten." />
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,12"
+                               Text="Kein Server? Mit „Lokales Netzwerk“ findet ihr euch automatisch, solange ihr im selben Netzwerk seid (z. B. im Büro-WLAN). Einer von euch ist dann im Hintergrund Gastgeber." />
 
                     <TextBlock Text="Server-Adresse" Style="{StaticResource FieldLabel}" />
                     <TextBox x:Name="SetupServerBox" Style="{StaticResource PixelTextBox}" Text="{Binding ServerUrl, UpdateSourceTrigger=PropertyChanged}" />
@@ -164,6 +166,7 @@
 
                     <WrapPanel>
                         <Button Content="Verbinden" Style="{StaticResource PrimaryButton}" Command="{Binding ConnectCommand}" IsDefault="True" />
+                        <Button Content="Lokales Netzwerk" Style="{StaticResource PixelButton}" Command="{Binding ConnectLanCommand}" />
                         <Button Content="Beenden" Style="{StaticResource PixelButton}" Click="OnCancelClick" />
                     </WrapPanel>
                 </StackPanel>
