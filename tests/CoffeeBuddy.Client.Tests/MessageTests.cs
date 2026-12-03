@@ -33,6 +33,23 @@ public sealed class MessageTests : IDisposable
     }
 
     [Fact]
+    public async Task Send_WithImage_PassesImage()
+    {
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2];
+        await Sender().SendAsync(["bob"], Emotion.Happy, "Schau", image: png);
+        Assert.Equal("SendMessage bob Happy Schau image:10", Assert.Single(_f.Connection.Calls));
+    }
+
+    [Fact]
+    public async Task Send_InvalidImage_FailsBeforeServer()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Sender().SendAsync(["bob"], Emotion.Happy, "", image: "MZ"u8.ToArray()));
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Sender().SendAsync(["bob"], Emotion.Happy, "", "abc123", png));
+        Assert.Empty(_f.Connection.Calls);
+    }
+
+    [Fact]
     public async Task Send_InvalidGifId_FailsBeforeServer()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(() => Sender().SendAsync(["bob"], Emotion.Happy, "", "../evil"));

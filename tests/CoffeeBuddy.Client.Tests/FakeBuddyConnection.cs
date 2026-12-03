@@ -25,9 +25,9 @@ public sealed class FakeBuddyConnection : IBuddyConnection
     /// <summary>Antwort auf die nächste Nachricht; Standard: alle erreicht.</summary>
     public MessageResult? NextMessageResult { get; set; }
 
-    public Task<MessageResult> SendMessageAsync(string[] targets, Emotion emotion, string text, string? gifId = null)
+    public Task<MessageResult> SendMessageAsync(string[] targets, Emotion emotion, string text, string? gifId = null, byte[]? image = null)
     {
-        Record($"SendMessage {string.Join(",", targets)} {emotion} {text}{(gifId is null ? "" : $" gif:{gifId}")}");
+        Record($"SendMessage {string.Join(",", targets)} {emotion} {text}{(gifId is null ? "" : $" gif:{gifId}")}{(image is null ? "" : $" image:{image.Length}")}");
         var result = NextMessageResult ?? new MessageResult([]);
         NextMessageResult = null;
         return Task.FromResult(result);

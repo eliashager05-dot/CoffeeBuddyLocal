@@ -12,6 +12,9 @@ namespace CoffeeBuddy.Server;
 /// </summary>
 public static class ServerApp
 {
+    /// <summary>Größte Hub-Nachricht: ein Bild (<see cref="Images.MaxBytes"/>) als Base64 plus Rest der Nachricht.</summary>
+    public const long MaxHubMessageBytes = Images.MaxBytes / 3 * 4 + 64 * 1024;
+
     /// <param name="configure">Läuft vor dem Bauen, z. B. für Adresse, Datenbank oder Logging.</param>
     public static WebApplication Build(WebApplicationOptions options, Action<WebApplicationBuilder>? configure = null)
     {
@@ -49,7 +52,8 @@ public static class ServerApp
                 });
             });
         });
-        builder.Services.AddSignalR()
+        // Bilder in Nachrichten (Base64 im JSON) sind größer als die üblichen 32 KB.
+        builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = MaxHubMessageBytes)
             .AddJsonProtocol(o => CoffeeBuddyJson.Configure(o.PayloadSerializerOptions));
         builder.Services.ConfigureHttpJsonOptions(o => CoffeeBuddyJson.Configure(o.SerializerOptions));
 

@@ -138,6 +138,75 @@ public class MessageServiceTests
         await Assert.ThrowsAsync<HubException>(() => _service.SendMessage("alice", ["bob"], Emotion.Happy, "", gifId));
         Assert.Empty(Received("bob"));
     }
+
+    /// <summary>Gültig dem Format nach: PNG-Signatur und beliebiger Rest.</summary>
+    internal static byte[] Png(int length)
+    {
+        var data = new byte[length];
+        new Random(length).NextBytes(data);
+        byte[] signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        signature.CopyTo(data, 0);
+        return data;
+    }
+
+    [Fact]
+    public async Task Send_WithImage_DeliversImage()
+    {
+        var image = Png(Images.MaxBytes);
+        await _service.SendMessage("alice", ["bob"], Emotion.Happy, "Schau mal", image: image);
+
+        var message = Assert.Single(Received("bob"));
+        Assert.Equal(image, message.Image);
+        Assert.Null(message.GifId);
+    }
+
+    [Fact]
+    public async Task Send_TooLargeImage_Throws()
+    {
+        var ex = await Assert.ThrowsAsync<HubException>(() =>
+            _service.SendMessage("alice", ["bob"], Emotion.Happy, "", image: Png(Images.MaxBytes + 1)));
+        Assert.Contains("zu groß", ex.Message);
+        Assert.Empty(Received("bob"));
+    }
+
+    [Fact]
+    public async Task Send_ImageOfUnknownFormat_Throws()
+    {
+        var notAnImage = "MZ this is an exe"u8.ToArray();
+        await Assert.ThrowsAsync<HubException>(() => _service.SendMessage("alice", ["bob"], Emotion.Happy, "", image: notAnImage));
+        await Assert.ThrowsAsync<HubException>(() => _service.SendMessage("alice", ["bob"], Emotion.Happy, "", image: []));
+        Assert.Empty(Received("bob"));
+    }
+
+    [Fact]
+    public async Task Send_ImageAndGif_Throws()
+    {
+        await Assert.ThrowsAsync<HubException>(() =>
+            _service.SendMessage("alice", ["bob"], Emotion.Happy, "", "xT9IgG50Fb7Mi0prBC", Png(100)));
+    }
+}
+
+public class ImagesTests
+{
+    [Fact]
+    public void Format_RecognizesPngJpegGif()
+    {
+        Assert.Equal("png", Images.Format(MessageServiceTests.Png(20)));
+        Assert.Equal("jpeg", Images.Format([0xFF, 0xD8, 0xFF, 0xE0, 0, 0]));
+        Assert.Equal("gif", Images.Format("GIF89a..."u8));
+        Assert.Equal("gif", Images.Format("GIF87a..."u8));
+        Assert.Null(Images.Format("<svg>"u8));
+        Assert.Null(Images.Format([]));
+    }
+
+    [Fact]
+    public void Image_SurvivesJson()
+    {
+        var message = new BuddyMessage(Guid.NewGuid(), "a", "A", null, Emotion.Happy, "", DateTimeOffset.UnixEpoch, Image: [1, 2, 3]);
+        var json = System.Text.Json.JsonSerializer.Serialize(message, CoffeeBuddyJson.Options);
+        var back = System.Text.Json.JsonSerializer.Deserialize<BuddyMessage>(json, CoffeeBuddyJson.Options)!;
+        Assert.Equal([1, 2, 3], back.Image);
+    }
 }
 
 public class GifTests

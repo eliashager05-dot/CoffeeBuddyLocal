@@ -71,6 +71,31 @@ public sealed class TeamNetworkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Images_of_maximum_size_go_through_the_tunnel_both_ways()
+    {
+        var code = TeamCode.Generate();
+        await using var alice = await TeamUser.Start(_dir, "alice", "Alice", code, [_endpoint]);
+        await using var bob = await TeamUser.Start(_dir, "bob", "Bob", code, [_endpoint]);
+        await Until(() => Online(alice) == 2 && Online(bob) == 2, "beide sehen sich");
+
+        // Gastgeber → Gast und Gast → Gastgeber: einer der beiden schickt durch den Tunnel, der andere empfängt durch ihn.
+        foreach (var (from, to, toId) in new[] { (alice, bob, "alice"), (bob, alice, "bob") })
+        {
+            var image = new byte[Images.MaxBytes];
+            new Random(toId.Length).NextBytes(image);
+            byte[] signature = [0xFF, 0xD8, 0xFF];
+            signature.CopyTo(image, 0);
+            var received = new TaskCompletionSource<BuddyMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            to.Connection.MessageReceived += m => received.TrySetResult(m);
+
+            var result = await from.Connection.SendMessageAsync([to == bob ? "bob" : "alice"], Emotion.Happy, "Bild", image: image);
+
+            Assert.Empty(result.NotReached);
+            Assert.Equal(image, (await received.Task.WaitAsync(TimeSpan.FromSeconds(30))).Image);
+        }
+    }
+
+    [Fact]
     public async Task When_the_host_quits_the_other_client_takes_over()
     {
         var code = TeamCode.Generate();

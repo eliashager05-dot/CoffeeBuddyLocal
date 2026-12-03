@@ -90,6 +90,11 @@ public class BuddyHub(
     public Task<MessageResult> SendGifMessage(string[] targets, Emotion emotion, string text, string gifId) =>
         CurrentRoom.Messages.SendMessage(CurrentUserId, targets, emotion, text, gifId);
 
+    public Task<MessageResult> SendImageMessage(string[] targets, Emotion emotion, string text, byte[] image) =>
+        CurrentRoom.Messages.SendMessage(CurrentUserId, targets, emotion, text, image: image ?? throw new HubException("Kein Bild"));
+
+    public Task<int> GetImageLimit() => Task.FromResult(Images.MaxBytes);
+
     public Task<IReadOnlyList<GifInfo>> SearchGifs(string query)
     {
         _ = CurrentUserId; // nur Angemeldete

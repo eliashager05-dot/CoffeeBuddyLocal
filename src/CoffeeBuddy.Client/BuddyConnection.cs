@@ -168,10 +168,24 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     public Task<RedeemResult> RedeemUnlockCodeAsync(string code) =>
         Hub.InvokeAsync<RedeemResult>(nameof(IBuddyHub.RedeemUnlockCode), code);
 
-    public Task<MessageResult> SendMessageAsync(string[] targets, Emotion emotion, string text, string? gifId = null) =>
-        gifId is null
-            ? Hub.InvokeAsync<MessageResult>(nameof(IBuddyHub.SendMessage), targets, emotion, text)
-            : Hub.InvokeAsync<MessageResult>(nameof(IBuddyHub.SendGifMessage), targets, emotion, text, gifId);
+    public async Task<MessageResult> SendMessageAsync(string[] targets, Emotion emotion, string text, string? gifId = null, byte[]? image = null)
+    {
+        var hub = Hub;
+        if (image is null)
+            return gifId is null
+                ? await hub.InvokeAsync<MessageResult>(nameof(IBuddyHub.SendMessage), targets, emotion, text)
+                : await hub.InvokeAsync<MessageResult>(nameof(IBuddyHub.SendGifMessage), targets, emotion, text, gifId);
+
+        // Erst fragen: ein älterer Server kennt Bilder nicht und würde die große Nachricht mit Verbindungsabbruch quittieren.
+        int limit;
+        try { limit = await hub.InvokeAsync<int>(nameof(IBuddyHub.GetImageLimit)); }
+        catch (Microsoft.AspNetCore.SignalR.HubException) { throw new InvalidOperationException(NoImagesText); }
+        if (image.Length > limit)
+            throw new InvalidOperationException($"Das Bild ist zu groß für diesen Server (höchstens {limit / 1024} KB).");
+        return await hub.InvokeAsync<MessageResult>(nameof(IBuddyHub.SendImageMessage), targets, emotion, text, image);
+    }
+
+    internal const string NoImagesText = "Dieser Server kann noch keine Bilder empfangen (er braucht Coffee Buddy 1.0.6 oder neuer).";
 
     public Task<IReadOnlyList<GifInfo>> SearchGifsAsync(string query) =>
         Hub.InvokeAsync<IReadOnlyList<GifInfo>>(nameof(IBuddyHub.SearchGifs), query);

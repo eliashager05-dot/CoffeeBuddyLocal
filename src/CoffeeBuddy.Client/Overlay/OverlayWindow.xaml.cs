@@ -45,7 +45,19 @@ public partial class OverlayWindow : Window
         Avatar.ItemOverride = ItemOf(item.Request.TypeId, recipe);
         BubbleText.Text = text;
         ItemIcon.Source = ItemIconOf(Avatar.ItemOverride);
-        if (item.GifId is { } gifId && Gifs.IsValidId(gifId))
+        if (item.Image is { } image && Messages.ImageFiles.Show(GifImage, image))
+        {
+            Height += GifHeight; // Platz für das Bild über der Blase
+            GifImage.Visibility = Visibility.Visible;
+            GifImage.Cursor = System.Windows.Input.Cursors.Hand;
+            GifImage.ToolTip = "Klicken zum Vergrößern";
+            GifImage.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                new Messages.ImageViewerWindow(image, item.Request.FromDisplayName).Show();
+            };
+        }
+        else if (item.GifId is { } gifId && Gifs.IsValidId(gifId))
         {
             Height += GifHeight; // Platz für das GIF über der Blase
             _ = ShowGifAsync(gifId);

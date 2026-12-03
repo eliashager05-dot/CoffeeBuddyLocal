@@ -109,6 +109,12 @@ public sealed class GifPicker : Expander
         }
     }
 
+    /// <summary>Auswahl aufheben (z. B. weil stattdessen ein Bild mitgeht).</summary>
+    public void Clear()
+    {
+        if (SelectedId is { } id) Toggle(id);
+    }
+
     private void Toggle(string id)
     {
         if (SelectedId is { } old && _borders.TryGetValue(old, out var previous)) previous.BorderBrush = Brushes.Transparent;

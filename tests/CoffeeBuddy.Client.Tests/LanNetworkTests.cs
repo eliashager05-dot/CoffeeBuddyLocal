@@ -41,6 +41,15 @@ public sealed class LanNetworkTests : IAsyncLifetime
         Assert.Empty(result.NotReached);
         var message = await received.Task.WaitAsync(Timeout);
         Assert.Equal("Kaffee?", message.Text);
+
+        // Bilder: große Nachrichten in beide Richtungen.
+        var image = new byte[Images.MaxBytes];
+        new Random(1).NextBytes(image);
+        "GIF89a"u8.CopyTo(image);
+        var gotImage = new TaskCompletionSource<BuddyMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        alice.Connection.MessageReceived += m => gotImage.TrySetResult(m);
+        Assert.Empty((await bob.Connection.SendMessageAsync(["alice"], Emotion.Happy, "", image: image)).NotReached);
+        Assert.Equal(image, (await gotImage.Task.WaitAsync(Timeout)).Image);
     }
 
     [Fact]

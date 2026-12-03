@@ -148,6 +148,28 @@ public class BuddyHubTests(HubFactory factory) : IClassFixture<HubFactory>
     }
 
     [Fact]
+    public async Task SendImageMessage_LargeImage_ReachesRecipient()
+    {
+        await using var alice = Connect();
+        await using var bob = Connect();
+        var received = new TaskCompletionSource<BuddyMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bob.On<BuddyMessage>(nameof(IBuddyClient.ReceiveMessage), m => received.TrySetResult(m));
+        await alice.StartAsync();
+        await bob.StartAsync();
+        await alice.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("alice-i", "Alice"));
+        await bob.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("bob-i", "Bob"));
+
+        Assert.Equal(Images.MaxBytes, await alice.InvokeAsync<int>(nameof(IBuddyHub.GetImageLimit)));
+        var image = MessageServiceTests.Png(Images.MaxBytes);
+        var result = await alice.InvokeAsync<MessageResult>(nameof(IBuddyHub.SendImageMessage), new[] { "bob-i" }, Emotion.Happy, "Bild!", image);
+
+        Assert.Empty(result.NotReached);
+        var message = await received.Task.WaitAsync(Timeout);
+        Assert.Equal(image, message.Image);
+        Assert.Equal("Bild!", message.Text);
+    }
+
+    [Fact]
     public async Task SendRequest_ReachesRecipient_AndResponseReachesSender()
     {
         await using var alice = Connect();

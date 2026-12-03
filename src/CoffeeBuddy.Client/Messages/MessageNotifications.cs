@@ -12,7 +12,7 @@ public interface IMessagePresenter
 /// <summary>Ohne Overlay: Tray-Benachrichtigung.</summary>
 public sealed class TrayMessagePresenter(ITrayNotifier notifier) : IMessagePresenter
 {
-    public void PresentMessage(BuddyMessage message) => notifier.Notify("Coffee Buddy", MessageTexts.Bubble(message) + (message.GifId is null ? "" : " [GIF]"));
+    public void PresentMessage(BuddyMessage message) => notifier.Notify("Coffee Buddy", MessageTexts.Bubble(message) + (message.Image is not null ? " [Bild]" : message.GifId is null ? "" : " [GIF]"));
 }
 
 /// <summary>Reicht eingehende Nachrichten an den <see cref="IMessagePresenter"/> weiter; stummgeschaltete filtert schon der Server.</summary>

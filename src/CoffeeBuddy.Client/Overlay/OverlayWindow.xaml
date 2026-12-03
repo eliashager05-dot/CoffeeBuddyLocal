@@ -66,8 +66,8 @@
                 <Border Background="#3A2A2E" Margin="2,2,0,0" />
                 <Border Margin="0,0,2,2" Background="#FFFDF6" BorderBrush="#3A2A2E" BorderThickness="3" Padding="10,8">
                     <StackPanel>
-                        <!-- GIF einer Nachricht (Giphy), nur sichtbar, wenn eins mitkam und geladen ist -->
-                        <Image x:Name="GifImage" Visibility="Collapsed" MaxWidth="200" MaxHeight="160" Stretch="Uniform"
+                        <!-- GIF (Giphy) oder Bild einer Nachricht, nur sichtbar, wenn eins mitkam und geladen ist -->
+                        <Image x:Name="GifImage" Visibility="Collapsed" MaxWidth="200" MaxHeight="160" Stretch="Uniform" StretchDirection="DownOnly"
                                HorizontalAlignment="Center" Margin="0,0,0,6" />
                         <DockPanel>
                             <Image x:Name="ItemIcon" DockPanel.Dock="Left" Margin="0,0,8,0" VerticalAlignment="Center"

@@ -31,9 +31,12 @@ public sealed record OverlayItem(BuddyRequest Request, bool IsLocal = false, Res
     /// <summary>Nachrichtenmodus: GIF in der Sprechblase (Giphy-Id), null = keins.</summary>
     public string? GifId { get; init; }
 
+    /// <summary>Nachrichtenmodus: Bild in der Sprechblase (<see cref="Images"/>), null = keins.</summary>
+    public byte[]? Image { get; init; }
+
     /// <param name="request">Id = Nachrichten-Id: dieselbe Nachricht erscheint nur einmal.</param>
-    public static OverlayItem ForMessage(BuddyRequest request, Emotion emotion, string text, string? gifId = null) =>
-        new(request) { Mode = OverlayMode.Message, Emotion = emotion, Text = text, GifId = gifId };
+    public static OverlayItem ForMessage(BuddyRequest request, Emotion emotion, string text, string? gifId = null, byte[]? image = null) =>
+        new(request) { Mode = OverlayMode.Message, Emotion = emotion, Text = text, GifId = gifId, Image = image };
 
     public static OverlayItem ForReminder(BuddyRequest request, string text) =>
         new(request) { Mode = OverlayMode.Reminder, Text = text, Key = Guid.NewGuid() };

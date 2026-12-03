@@ -528,17 +528,17 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
         }
     }
 
-    public async Task<MessageResult> SendMessageAsync(string[] targets, Emotion emotion, string text, string? gifId = null)
+    public async Task<MessageResult> SendMessageAsync(string[] targets, Emotion emotion, string text, string? gifId = null, byte[]? image = null)
     {
         var plan = Plan(targets);
-        if (plan.Count == 1) return await plan[0].Member.Connection.SendMessageAsync(plan[0].Targets ?? targets, emotion, text, gifId);
+        if (plan.Count == 1) return await plan[0].Member.Connection.SendMessageAsync(plan[0].Targets ?? targets, emotion, text, gifId, image);
 
         var notReached = new List<string>();
         foreach (var (m, part) in plan)
         {
             try
             {
-                var result = await m.Connection.SendMessageAsync(part ?? [], emotion, text, gifId);
+                var result = await m.Connection.SendMessageAsync(part ?? [], emotion, text, gifId, image);
                 notReached.AddRange(result.NotReached);
             }
             catch (Exception ex)

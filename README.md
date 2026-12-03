@@ -42,7 +42,7 @@ Wer gerade im Meeting ist, wird nicht gestört.
 - ✅ **Annehmen, Ablehnen, Später** – „Später“ in 5, 10 oder 15 Minuten, mit Erinnerung für beide.
 - 🎨 **Avatar-Editor** – Frisuren, Bärte, Brillen, Hüte, Kleidung und Accessoires in beliebigen Farben.
 - 💃 **Emotes** – Winken, Freuen, Enttäuscht, Salto, Karate, Tanzen … und ein gut verstecktes Easter Egg.
-- 💬 **Nachrichten mit Emotion** – kurze Grüße an bestimmte Buddies, vom Avatar überbracht.
+- 💬 **Nachrichten mit Emotion** – kurze Grüße an bestimmte Buddies, vom Avatar überbracht; auf Wunsch mit GIF oder einem Bild vom eigenen PC (Datei wählen, Strg+V oder hineinziehen).
 - 🔕 **Meeting-Erkennung** – Mikrofon, Kamera, Präsentationsmodus und „Nicht stören“ halten Anfragen zurück; dazu manueller Status.
 - 🛡️ **Spam-Schutz** – Cooldown pro Absender, einzelne Personen stummschalten.
 - 🔊 **8-Bit-Sounds** – erzeugt von einem kleinen Chiptune-Synth, abschaltbar.

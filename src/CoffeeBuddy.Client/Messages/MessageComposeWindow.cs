@@ -1,13 +1,17 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using CoffeeBuddy.Client.Requests;
 using CoffeeBuddy.Shared;
 
 namespace CoffeeBuddy.Client.Messages;
 
 /// <summary>
-/// Nachricht verfassen: Empfänger und Gefühl als Kacheln wählen, optional kurzer Text und GIF.
+/// Nachricht verfassen: Empfänger und Gefühl als Kacheln wählen, optional kurzer Text und GIF oder ein Bild vom PC
+/// (Datei wählen, mit Strg+V einfügen oder ins Fenster ziehen).
 /// Pixel-Optik wie Avatar-Editor und Räume-Fenster (<c>Theme/PixelTheme.xaml</c>).
 /// </summary>
 public sealed class MessageComposeWindow : Window
@@ -40,6 +44,17 @@ public sealed class MessageComposeWindow : Window
     };
 
     private readonly GifPicker _gif;
+    private readonly Image _preview = new()
+    {
+        MaxWidth = ContentWidth, MaxHeight = 140, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+        HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0),
+    };
+    private readonly TextBlock _imageInfo = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 150 };
+    private readonly Button _removeImage = new() { Content = "Entfernen", Visibility = Visibility.Collapsed };
+    private readonly StackPanel _imageBox = new() { Visibility = Visibility.Collapsed };
+
+    /// <summary>Gewähltes Bild, schon versandfertig (<see cref="ImageFiles"/>); null = keins.</summary>
+    internal byte[]? SelectedImage { get; private set; }
 
     public MessageComposeWindow(MessageSender sender, IReadOnlyList<BuddyInfo> buddies, IEnumerable<string> preselected, Emotion emotion,
         Func<string, Task<IReadOnlyList<GifInfo>>> searchGifs)
@@ -95,6 +110,7 @@ public sealed class MessageComposeWindow : Window
         _text.TextChanged += (_, _) => UpdateCounter();
         card.Children.Add(_text);
         card.Children.Add(_gif);
+        card.Children.Add(ImagePanel());
         card.Children.Add(_error);
 
         Styled("PrimaryButton", _send);
@@ -120,6 +136,10 @@ public sealed class MessageComposeWindow : Window
 
         Preset(preselected, emotion);
         UpdateCounter();
+        AllowDrop = true;
+        PreviewDragOver += OnDragOver;
+        PreviewDrop += OnDrop;
+        PreviewKeyDown += OnPreviewKeyDown;
         Loaded += (_, _) => _text.Focus();
     }
 
@@ -164,7 +184,7 @@ public sealed class MessageComposeWindow : Window
         ShowError("");
         try
         {
-            await _sender.SendAsync(Selected, SelectedEmotion, _text.Text, _gif.SelectedId);
+            await _sender.SendAsync(Selected, SelectedEmotion, _text.Text, SelectedImage is null ? _gif.SelectedId : null, SelectedImage);
             Close();
         }
         catch (Exception ex)
@@ -172,6 +192,118 @@ public sealed class MessageComposeWindow : Window
             ShowError(RequestTexts.Error(ex));
             Validate();
         }
+    }
+
+    private FrameworkElement ImagePanel()
+    {
+        var choose = new Button { Content = "Bild vom PC …", ToolTip = "PNG, JPG, GIF … – oder mit Strg+V einfügen bzw. ins Fenster ziehen" };
+        choose.Click += (_, _) => ChooseFile();
+        _removeImage.Click += (_, _) => SetImage(null);
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        bar.Children.Add(choose);
+        bar.Children.Add(_removeImage);
+        bar.Children.Add(Styled("Hint", _imageInfo));
+        _imageInfo.Text = "oder Strg+V / hierher ziehen";
+        _imageBox.Children.Add(_preview);
+
+        var panel = new StackPanel();
+        panel.Children.Add(bar);
+        panel.Children.Add(_imageBox);
+        return panel;
+    }
+
+    private void ChooseFile()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Bild auswählen", Filter = ImageFiles.DialogFilter };
+        if (dialog.ShowDialog(this) == true) LoadImage(() => ImageFiles.FromFile(dialog.FileName));
+    }
+
+    /// <summary>Bild übernehmen; Fehler erscheinen unter dem Text.</summary>
+    internal void LoadImage(Func<byte[]> load)
+    {
+        try
+        {
+            Mouse.OverrideCursor = Cursors.Wait;
+            SetImage(load());
+            ShowError("");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            ShowError(ex.Message);
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+        }
+    }
+
+    private void SetImage(byte[]? image)
+    {
+        SelectedImage = image;
+        _preview.Source = null;
+        if (image is null)
+        {
+            _imageBox.Visibility = Visibility.Collapsed;
+            _removeImage.Visibility = Visibility.Collapsed;
+            _imageInfo.Text = "oder Strg+V / hierher ziehen";
+            _gif.IsEnabled = true;
+            return;
+        }
+        // Statt GIF, nicht zusätzlich.
+        _gif.Clear();
+        _gif.IsExpanded = false;
+        _gif.IsEnabled = false;
+        ImageFiles.Show(_preview, image);
+        _imageBox.Visibility = Visibility.Visible;
+        _removeImage.Visibility = Visibility.Visible;
+        var size = ImageFiles.SizeOf(image);
+        _imageInfo.Text = (size is { } s ? $"{s.Width}×{s.Height}, " : "") + $"{Math.Max(1, image.Length / 1024)} KB";
+    }
+
+    private static string? DroppedImage(IDataObject data) =>
+        data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files
+            ? files.FirstOrDefault(ImageFiles.LooksLikeImage)
+            : null;
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Effects = DroppedImage(e.Data) is null ? DragDropEffects.None : DragDropEffects.Copy;
+        e.Handled = true;
+    }
+
+    private void OnDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Handled = true;
+        if (DroppedImage(e.Data) is { } path) LoadImage(() => ImageFiles.FromFile(path));
+        else ShowError("Das ist keine Bilddatei.");
+    }
+
+    /// <summary>Strg+V mit einem Bild (Bildschirmfoto, kopiertes Bild oder Bilddatei) hängt es an; Text fügt das Textfeld ein.</summary>
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.V || (Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+        Func<byte[]>? load = null;
+        try
+        {
+            if (Clipboard.ContainsData("PNG") && Clipboard.GetData("PNG") is MemoryStream png)
+            {
+                var bytes = png.ToArray();
+                load = () => ImageFiles.FromBytes(bytes);
+            }
+            else if (Clipboard.ContainsImage() && Clipboard.GetImage() is BitmapSource bitmap)
+                load = () => ImageFiles.FromBitmap(bitmap);
+            else if (Clipboard.ContainsFileDropList() && Clipboard.GetFileDropList().Cast<string>().FirstOrDefault(ImageFiles.LooksLikeImage) is { } path)
+                load = () => ImageFiles.FromFile(path);
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or System.Runtime.InteropServices.ExternalException)
+        {
+            return; // Zwischenablage gerade gesperrt: normal einfügen lassen
+        }
+        if (load is null) return;
+        e.Handled = true;
+        LoadImage(load);
     }
 
     private void ShowError(string text)

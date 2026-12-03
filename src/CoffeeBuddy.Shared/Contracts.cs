@@ -79,7 +79,8 @@ public record BuddyMessage(
     Emotion Emotion,
     string Text,
     DateTimeOffset At,
-    string? GifId = null)
+    string? GifId = null,
+    byte[]? Image = null)
 {
     public const int MaxTextLength = 140;
 }
@@ -103,6 +104,26 @@ public static class Gifs
     public static Uri PreviewUrl(string id) => new($"https://media.giphy.com/media/{Checked(id)}/100w.gif");
 
     private static string Checked(string id) => IsValidId(id) ? id : throw new ArgumentException("Ungültige GIF-Id", nameof(id));
+}
+
+/// <summary>
+/// Bilder vom eigenen PC in Nachrichten (<see cref="BuddyMessage.Image"/>): nur PNG, JPEG und GIF, höchstens
+/// <see cref="MaxBytes"/>. Der Client verkleinert größere Bilder vor dem Senden; der Server prüft nur Größe und Format.
+/// </summary>
+public static class Images
+{
+    public const int MaxBytes = 400 * 1024;
+
+    /// <summary>„png“, „jpeg“ oder „gif“ an den ersten Bytes erkannt; sonst null.</summary>
+    public static string? Format(ReadOnlySpan<byte> data)
+    {
+        if (data.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return "png";
+        if (data.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF])) return "jpeg";
+        if (data.StartsWith("GIF87a"u8) || data.StartsWith("GIF89a"u8)) return "gif";
+        return null;
+    }
+
+    public static bool IsValid(byte[]? data) => data is { Length: > 0 and <= MaxBytes } && Format(data) is not null;
 }
 
 /// <summary>Ergebnis einer Nachricht: wer sie nicht bekommen hat (offline, abwesend, beschäftigt). Stumm zählt als erreicht.</summary>
@@ -164,6 +185,10 @@ public interface IBuddyHub
     Task<MessageResult> SendMessage(string[] targets, Emotion emotion, string text);
     /// <summary>Wie <see cref="SendMessage"/>, mit GIF (<see cref="GifInfo.Id"/>); eigene Methode, damit ältere Clients und Server nicht brechen.</summary>
     Task<MessageResult> SendGifMessage(string[] targets, Emotion emotion, string text, string gifId);
+    /// <summary>Wie <see cref="SendMessage"/>, mit Bild (<see cref="Images"/>); eigene Methode, damit ältere Clients und Server nicht brechen.</summary>
+    Task<MessageResult> SendImageMessage(string[] targets, Emotion emotion, string text, byte[] image);
+    /// <summary>Größte Bilddatei, die der Server annimmt (<see cref="Images.MaxBytes"/>). Ältere Server kennen die Methode nicht.</summary>
+    Task<int> GetImageLimit();
     /// <summary>GIF-Suche über Giphy; leere Suche = gerade beliebte. Fehler, wenn der Server keinen Giphy-Key hat.</summary>
     Task<IReadOnlyList<GifInfo>> SearchGifs(string query);
 }
