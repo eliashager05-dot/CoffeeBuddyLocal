@@ -14,5 +14,7 @@
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
     <PackageVersion Include="Velopack" Version="1.2.161" />
     <PackageVersion Include="XamlAnimatedGif" Version="2.3.2" />
+    <PackageVersion Include="MQTTnet" Version="5.2.0.1603" />
+    <PackageVersion Include="MQTTnet.Server" Version="5.2.0.1603" />
   </ItemGroup>
 </Project>

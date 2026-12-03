@@ -124,6 +124,44 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Foreground" Value="#8A7468" />
         </Style>
+
+        <!-- Fehlermeldung, verschwindet ohne Text -->
+        <Style x:Key="ErrorText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#C8504A" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Team-Code: beim ersten Start und im Bereich „Verbindung“ -->
+        <DataTemplate x:Key="TeamPanel">
+            <StackPanel>
+                <StackPanel Visibility="{Binding IsTeam, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,6">
+                    <TextBlock Text="Euer Team-Code" Style="{StaticResource FieldLabel}" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Kopieren" Style="{StaticResource PixelButton}" Command="{Binding CopyTeamCodeCommand}"
+                                Margin="6,2,0,10" VerticalAlignment="Top" />
+                        <TextBox Text="{Binding TeamCodeText, Mode=OneWay}" IsReadOnly="True" Style="{StaticResource PixelTextBox}"
+                                 FontSize="18" HorizontalContentAlignment="Center" />
+                    </DockPanel>
+                </StackPanel>
+                <TextBlock Text="Team-Code eingeben (von einem Kollegen)" Style="{StaticResource FieldLabel}" />
+                <TextBox Style="{StaticResource PixelTextBox}" CharacterCasing="Upper"
+                         Text="{Binding TeamCodeInput, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Text="{Binding ConnectionError}" Style="{StaticResource ErrorText}" />
+                <WrapPanel>
+                    <Button Content="Beitreten" Style="{StaticResource PrimaryButton}" Command="{Binding JoinTeamCommand}" />
+                    <Button Content="Neuen Team-Code erstellen" Style="{StaticResource PixelButton}" Command="{Binding CreateTeamCommand}" />
+                </WrapPanel>
+                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0"
+                           Text="Ohne eigenen Server und ohne Firewall-Freigabe: alle verbinden sich über einen öffentlichen Vermittlungsserver (ausgehender Port 1883). Alles ist mit dem Code verschlüsselt – gebt ihn nur an Kollegen weiter." />
+            </StackPanel>
+        </DataTemplate>
     </Window.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -141,7 +179,7 @@
                     <TextBlock TextWrapping="Wrap" Margin="0,0,0,12"
                                Text="Gib die Adresse deines Coffee-Buddy-Servers ein. Danach siehst du alle, die dort online sind. Eigene Räume kannst du später im Tray-Menü unter „Räume …“ erstellen oder ihnen beitreten." />
                     <TextBlock TextWrapping="Wrap" Margin="0,0,0,12"
-                               Text="Kein Server? Mit „Lokales Netzwerk“ findet ihr euch automatisch, solange ihr im selben Netzwerk seid (z. B. im Büro-WLAN). Einer von euch ist dann im Hintergrund Gastgeber." />
+                               Text="Kein Server? Mit „Lokales Netzwerk“ findet ihr euch automatisch, solange ihr im selben Netzwerk seid (z. B. im Büro-WLAN). Blockiert eure Firewall das, nehmt einen „Team-Code“: Das geht überall, wo Internet ist." />
 
                     <TextBlock Text="Server-Adresse" Style="{StaticResource FieldLabel}" />
                     <TextBox x:Name="SetupServerBox" Style="{StaticResource PixelTextBox}" Text="{Binding ServerUrl, UpdateSourceTrigger=PropertyChanged}" />
@@ -167,8 +205,12 @@
                     <WrapPanel>
                         <Button Content="Verbinden" Style="{StaticResource PrimaryButton}" Command="{Binding ConnectCommand}" IsDefault="True" />
                         <Button Content="Lokales Netzwerk" Style="{StaticResource PixelButton}" Command="{Binding ConnectLanCommand}" />
+                        <Button Content="Team-Code …" Style="{StaticResource PixelButton}" Command="{Binding ShowTeamCommand}" />
                         <Button Content="Beenden" Style="{StaticResource PixelButton}" Click="OnCancelClick" />
                     </WrapPanel>
+
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TeamPanel}" Margin="0,10,0,0"
+                                    Visibility="{Binding IsTeamSelected, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
             </ContentControl>
 
@@ -198,6 +240,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                         <RadioButton Content="Lokales Netzwerk" GroupName="connection" Style="{StaticResource ModeToggle}" IsChecked="{Binding IsLanSelected}" />
                         <RadioButton Content="Server" GroupName="connection" Style="{StaticResource ModeToggle}" IsChecked="{Binding IsServerSelected}" />
+                        <RadioButton Content="Team-Code" GroupName="connection" Style="{StaticResource ModeToggle}" IsChecked="{Binding IsTeamSelected}" />
                     </StackPanel>
                     <TextBlock Text="{Binding ConnectionText}" Style="{StaticResource Hint}" Margin="0,0,0,8" />
 
@@ -230,6 +273,9 @@
                             <Button Content="{Binding ConnectServerLabel}" Style="{StaticResource PrimaryButton}" Command="{Binding ConnectServerCommand}" />
                         </WrapPanel>
                     </StackPanel>
+
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TeamPanel}"
+                                    Visibility="{Binding IsTeamSelected, Converter={StaticResource BoolToVisibility}}" />
                     <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0"
                                Text="Der Wechsel betrifft „Alle“. Räume mit Code bleiben auf ihrem Server." />
                 </StackPanel>

@@ -13,6 +13,8 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <!-- Team-Code-Tests: eigener MQTT-Broker im Testprozess statt der öffentlichen. -->
+    <PackageReference Include="MQTTnet.Server" />
   </ItemGroup>
 
   <ItemGroup>

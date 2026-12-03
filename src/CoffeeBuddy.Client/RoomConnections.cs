@@ -35,6 +35,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     private readonly Action<HttpConnectionOptions>? _configureHttp;
     /// <summary>Für Räume im lokalen Netzwerk (<see cref="LocalNetwork"/>); null = gibt es nicht (Tests).</summary>
     private readonly LanNetwork? _lan;
+    /// <summary>Für Räume mit Team-Code (<see cref="TeamCode"/>); null = gibt es nicht (Tests).</summary>
+    private readonly TeamNetworks? _teams;
     private readonly Lock _lock = new();
     private readonly Lock _publishLock = new();
     private readonly SemaphoreSlim _apply = new(1, 1);
@@ -56,14 +58,14 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     private bool _started;
     private int _disposed;
 
-    public RoomConnections(CommandLine cli, AppSettings settings, ILoggerFactory loggers, LanNetwork? lan = null)
-        : this(cli, settings, loggers, configureHttp: null, lan)
+    public RoomConnections(CommandLine cli, AppSettings settings, ILoggerFactory loggers, LanNetwork? lan = null, TeamNetworks? teams = null)
+        : this(cli, settings, loggers, configureHttp: null, lan, teams)
     {
     }
 
     /// <param name="configureHttp">Zusätzliche Verbindungsoptionen (Tests: Handler des TestServers).</param>
     internal RoomConnections(CommandLine cli, AppSettings settings, ILoggerFactory loggers, Action<HttpConnectionOptions>? configureHttp,
-        LanNetwork? lan = null)
+        LanNetwork? lan = null, TeamNetworks? teams = null)
     {
         _cli = cli;
         _settings = settings;
@@ -71,6 +73,7 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
         _logger = loggers.CreateLogger<RoomConnections>();
         _configureHttp = configureHttp;
         _lan = lan;
+        _teams = teams;
         _me = new Profile(cli.UserId, settings.DisplayName);
     }
 
@@ -162,6 +165,13 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
             {
                 try { await lan.LeaveAsync(); } catch (Exception ex) { _logger.LogDebug(ex, "Lokales Netzwerk nicht sauber verlassen"); }
             }
+            // Team-Code nicht mehr in Benutzung: Gastgeber-Rolle abgeben, Verbindung zum Vermittlungsserver schließen.
+            if (_teams is { } teams)
+                foreach (var code in removed.Select(m => TeamCode.CodeOf(m.Connection.Room.ServerUrl)).OfType<string>().Distinct()
+                             .Where(c => !wanted.Any(w => TeamCode.CodeOf(w.ServerUrl) == c)).ToList())
+                {
+                    try { await teams.ReleaseAsync(code); } catch (Exception ex) { _logger.LogDebug(ex, "Team-Code nicht sauber verlassen"); }
+                }
 
             if (removed.Count > 0 || added.Count > 0)
             {
@@ -186,7 +196,11 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     private Member Create(SavedRoom room)
     {
         // Lokales Netzwerk: die Adresse des Gastgebers wird vor jedem Verbindungsversuch neu gesucht.
-        Func<CancellationToken, Task<string>>? resolve = _lan is { } lan && LocalNetwork.Is(room.ServerUrl) ? lan.ResolveAsync : null;
+        // Team-Code: ebenso, nur über den Vermittlungsserver (Tunnel auf einen lokalen Port).
+        Func<CancellationToken, Task<string>>? resolve =
+            _lan is { } lan && LocalNetwork.Is(room.ServerUrl) ? lan.ResolveAsync
+            : _teams is { } teams && TeamCode.CodeOf(room.ServerUrl) is { } code ? ct => teams.Get(code).ResolveAsync(ct)
+            : null;
         var connection = new BuddyConnection(room, _me, _loggers.CreateLogger<BuddyConnection>(), _configureHttp, resolve);
         var m = new Member(connection);
 
@@ -678,6 +692,8 @@ public static class BuddyConnectionServiceCollectionExtensions
         // Vor RoomConnections, damit es beim Beenden danach stoppt (Gastgeber erst, wenn die eigenen Verbindungen zu sind).
         .AddSingleton<LanNetwork>()
         .AddHostedService(sp => sp.GetRequiredService<LanNetwork>())
+        .AddSingleton(sp => new TeamNetworks(sp.GetRequiredService<CommandLine>(), sp.GetRequiredService<ILoggerFactory>()))
+        .AddHostedService(sp => sp.GetRequiredService<TeamNetworks>())
         .AddSingleton<RoomConnections>()
         .AddSingleton<IBuddyConnection>(sp => sp.GetRequiredService<RoomConnections>())
         .AddHostedService(sp => sp.GetRequiredService<RoomConnections>());

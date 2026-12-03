@@ -28,6 +28,8 @@
   <ItemGroup>
     <PackageReference Include="H.NotifyIcon.Wpf" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <!-- Team-Code: Vermittlung und Tunnel über öffentliche MQTT-Broker (Lan/TeamNetwork.cs). -->
+    <PackageReference Include="MQTTnet" />
     <PackageReference Include="Velopack" />
     <PackageReference Include="XamlAnimatedGif" />
   </ItemGroup>

@@ -14,7 +14,9 @@ public sealed class RoomItem(SavedRoom room, bool isActive, ConnectionStatus? st
     public string Name => Room.Name;
     public string ServerUrl => Room.ServerUrl;
     /// <summary>Adresse zum Anzeigen; „lan“ heißt dort „Lokales Netzwerk“.</summary>
-    public string ServerText => Lan.LocalNetwork.Is(ServerUrl) ? "Lokales Netzwerk" : ServerUrl;
+    public string ServerText => Lan.LocalNetwork.Is(ServerUrl) ? "Lokales Netzwerk"
+        : Lan.TeamCode.Is(ServerUrl) ? "Team-Code (ohne Server)"
+        : ServerUrl;
     public string Code => Room.Code;
     /// <summary>Man ist gerade drin (es können mehrere Räume aktiv sein).</summary>
     public bool IsActive { get; } = isActive;
@@ -40,7 +42,8 @@ public sealed class RoomItem(SavedRoom room, bool isActive, ConnectionStatus? st
 /// Formular zum Beitreten oder Erstellen. Man kann in mehreren Räumen gleichzeitig sein; Änderungen gelten sofort
 /// (<see cref="ApplyRooms"/>), ohne Neustart. Beim ersten Start (<see cref="IsSetup"/>) fragt das Fenster nur nach dem Server
 /// (<see cref="ConnectAsync"/>) und endet mit dem offenen Bereich. Danach lässt sich im Bereich „Verbindung“ wechseln, ob „Alle“
-/// im lokalen Netzwerk oder auf einem Server liegt (<see cref="UseLan"/>, <see cref="ConnectServerAsync"/>).
+/// im lokalen Netzwerk, auf einem Server oder über einen Team-Code läuft (<see cref="UseLan"/>, <see cref="ConnectServerAsync"/>,
+/// <see cref="JoinTeam"/>).
 /// Ohne WPF-Abhängigkeiten außer <see cref="ICommand"/>; Rückfragen, Zwischenablage und Verbindungen kommen von außen.
 /// </summary>
 public sealed class RoomsViewModel : INotifyPropertyChanged
@@ -54,8 +57,8 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
     private bool _busy, _needsCode;
     private SavedRoom? _added;
     private bool _addedCreated;
-    private bool _lanSelected;
-    private string _connectionServerUrl, _connectionError = "";
+    private ConnectionKind _selected;
+    private string _connectionServerUrl, _connectionError = "", _teamCodeInput = "";
 
     public RoomsViewModel(AppSettings settings, CommandLine cli, RoomApi api, bool isSetup)
     {
@@ -66,7 +69,7 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
         // Beim Verwalten schlägt „Raum hinzufügen“ einen echten Server vor, nie „lan“ (dort gibt es keine Räume mit Code).
         _serverUrl = isSetup ? settings.ServerUrl : settings.SuggestedServerUrl;
         _connectionServerUrl = settings.SuggestedServerUrl;
-        _lanSelected = settings.IsLan;
+        _selected = KindOf(settings);
 
         EnterCommand = new RelayCommand(p => { if (p is RoomItem item) Enter(item.Room); });
         ExitCommand = new RelayCommand(p => { if (p is RoomItem item) Exit(item); });
@@ -78,6 +81,15 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
         CopyAddedCodeCommand = new RelayCommand(_ => { if (_added is { } room) CopyCode(room); });
         UseAddedCommand = new RelayCommand(_ => { if (_added is { } room) Finish(room); });
         ConnectServerCommand = new RelayCommand(_ => _ = ConnectServerAsync());
+        JoinTeamCommand = new RelayCommand(_ => JoinTeam());
+        CreateTeamCommand = new RelayCommand(_ => CreateTeam());
+        CopyTeamCodeCommand = new RelayCommand(_ =>
+        {
+            if (TeamCodeText.Length == 0) return;
+            SetClipboard(TeamCodeText);
+            Status = $"Team-Code {TeamCodeText} kopiert.";
+        });
+        ShowTeamCommand = new RelayCommand(_ => Select(ConnectionKind.Team));
         Reload();
     }
 
@@ -119,21 +131,36 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
 
     // ---------------------------------------------------------------- Verbindung („Alle“)
 
+    /// <summary>Womit „Alle“ verbunden ist bzw. was im Bereich „Verbindung“ gewählt ist.</summary>
+    public enum ConnectionKind { Lan, Server, Team }
+
     /// <summary>„Alle“ liegt gerade im lokalen Netzwerk.</summary>
     public bool IsLan => _settings.IsLan;
+    /// <summary>„Alle“ läuft gerade über einen Team-Code.</summary>
+    public bool IsTeam => _settings.IsTeam;
+
+    private static ConnectionKind KindOf(AppSettings settings) =>
+        settings.IsLan ? ConnectionKind.Lan : settings.IsTeam ? ConnectionKind.Team : ConnectionKind.Server;
 
     /// <summary>Umschalter „Lokales Netzwerk“: wechselt sofort (es gibt nichts zu prüfen).</summary>
     public bool IsLanSelected
     {
-        get => _lanSelected;
+        get => _selected == ConnectionKind.Lan;
         set { if (value) UseLan(); }
     }
 
     /// <summary>Umschalter „Server“: zeigt nur das Adressfeld; gewechselt wird erst mit <see cref="ConnectServerCommand"/>.</summary>
     public bool IsServerSelected
     {
-        get => !_lanSelected;
-        set { if (value) SelectLan(false); }
+        get => _selected == ConnectionKind.Server;
+        set { if (value) Select(ConnectionKind.Server); }
+    }
+
+    /// <summary>Umschalter „Team-Code“: zeigt Eingabe und „Neuen Code erstellen“; gewechselt wird erst mit einem Code.</summary>
+    public bool IsTeamSelected
+    {
+        get => _selected == ConnectionKind.Team;
+        set { if (value) Select(ConnectionKind.Team); }
     }
 
     public string ConnectionServerUrl
@@ -146,12 +173,24 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
     /// <summary>Womit „Alle“ gerade verbunden ist.</summary>
     public string ConnectionText => !_settings.IsConfigured ? "Noch keine Verbindung."
         : IsLan ? "Aktuell: Lokales Netzwerk – ihr findet euch automatisch, solange ihr im selben Netzwerk seid (z. B. im Büro-WLAN). Einer von euch ist im Hintergrund Gastgeber."
+        : IsTeam ? $"Aktuell: Team-Code {TeamCodeText} – ohne eigenen Server und ohne Firewall-Freigabe. Ihr trefft euch über einen öffentlichen Vermittlungsserver, alles ist mit dem Code verschlüsselt. Einer von euch ist im Hintergrund Gastgeber."
         : $"Aktuell: Server {_settings.ServerUrl}";
 
     /// <summary>Server gewählt, aber noch nicht gewechselt: Knopf „Verbinden“ zeigen.</summary>
-    public string ConnectServerLabel => !IsLan && SameServer(ConnectionServerUrl) ? "Erneut verbinden" : "Verbinden";
+    public string ConnectServerLabel => _settings.IsServer && SameServer(ConnectionServerUrl) ? "Erneut verbinden" : "Verbinden";
 
     public ICommand ConnectServerCommand { get; }
+
+    /// <summary>Eingabefeld für einen Team-Code (beitreten).</summary>
+    public string TeamCodeInput { get => _teamCodeInput; set => Set(ref _teamCodeInput, value); }
+    /// <summary>Der aktuelle Team-Code (leer, wenn „Alle“ nicht über einen Team-Code läuft).</summary>
+    public string TeamCodeText => Lan.TeamCode.CodeOf(_settings.ServerUrl) ?? "";
+
+    public ICommand JoinTeamCommand { get; }
+    public ICommand CreateTeamCommand { get; }
+    public ICommand CopyTeamCodeCommand { get; }
+    /// <summary>Erster Start: Bereich für den Team-Code aufklappen.</summary>
+    public ICommand ShowTeamCommand { get; }
 
     /// <summary>„Dieser PC ist Gastgeber“: die anderen verbinden sich immer hierher (gespeichert, gilt sofort).</summary>
     public bool LanHost
@@ -181,7 +220,7 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
     /// <summary>„Alle“ ins lokale Netzwerk verlegen. Räume mit Code bleiben, wie sie sind.</summary>
     public void UseLan()
     {
-        SelectLan(true);
+        Select(ConnectionKind.Lan);
         if (IsLan && _settings.LobbyActive == true) return;
         SwitchTo(Lan.LocalNetwork.ServerUrl);
         Status = "Verbunden über das lokale Netzwerk.";
@@ -197,13 +236,13 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
         {
             var room = await _api.ConnectAsync(ConnectionServerUrl);
             SwitchTo(room.ServerUrl);
-            SelectLan(_settings.IsLan); // „lan“ als Adresse eingetippt
-            if (!_settings.IsLan)
+            Select(KindOf(_settings)); // „lan“ oder „team:…“ als Adresse eingetippt
+            if (_settings.IsServer)
             {
                 ConnectionServerUrl = room.ServerUrl;
-                if (ServerUrl.Trim().Length == 0 || Lan.LocalNetwork.Is(ServerUrl)) ServerUrl = room.ServerUrl;
+                if (!AppSettings.IsServerUrl(ServerUrl.Trim())) ServerUrl = room.ServerUrl;
             }
-            Status = _settings.IsLan ? "Verbunden über das lokale Netzwerk." : $"Verbunden mit {room.ServerUrl}.";
+            Status = _settings.IsServer ? $"Verbunden mit {room.ServerUrl}." : ConnectionText;
         }
         catch (RoomApiException ex)
         {
@@ -218,6 +257,43 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Mit dem Team-Code aus <see cref="TeamCodeInput"/> verbinden. Beim ersten Start endet damit das Fenster.</summary>
+    public void JoinTeam()
+    {
+        ConnectionError = "";
+        if (Lan.TeamCode.Normalize(TeamCodeInput) is not { } code)
+        {
+            ConnectionError = "Der Team-Code ist ungültig. Er hat 12 Zeichen, z. B. K7QM-2XRT-9HWD.";
+            return;
+        }
+        UseTeam(code);
+        Status = $"Verbunden mit Team-Code {code}.";
+    }
+
+    /// <summary>Neuen Team-Code erzeugen, in die Zwischenablage legen und gleich verwenden.</summary>
+    public void CreateTeam()
+    {
+        ConnectionError = "";
+        var code = Lan.TeamCode.Generate();
+        TeamCodeInput = code;
+        SetClipboard(code);
+        UseTeam(code);
+        Status = $"Neuer Team-Code {code} erstellt und kopiert. Gib ihn deinen Kollegen: Sie wählen „Team-Code“ und geben ihn ein.";
+    }
+
+    private void UseTeam(string code)
+    {
+        var url = Lan.TeamCode.Url(code);
+        if (IsSetup)
+        {
+            Finish(SavedRoom.Lobby(url));
+            return;
+        }
+        Select(ConnectionKind.Team);
+        if (_settings.LobbyActive == true && string.Equals(_settings.ServerUrl, url, StringComparison.Ordinal)) return;
+        SwitchTo(url);
+    }
+
     private void SwitchTo(string serverUrl)
     {
         _settings.SwitchConnection(serverUrl);
@@ -227,13 +303,14 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
         _ = ApplyRooms();
     }
 
-    private void SelectLan(bool lan)
+    private void Select(ConnectionKind kind)
     {
-        if (_lanSelected == lan) return;
-        _lanSelected = lan;
+        if (_selected == kind) return;
+        _selected = kind;
         ConnectionError = "";
         OnPropertyChanged(nameof(IsLanSelected));
         OnPropertyChanged(nameof(IsServerSelected));
+        OnPropertyChanged(nameof(IsTeamSelected));
     }
 
     private bool SameServer(string url)
@@ -245,6 +322,8 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
     private void OnConnectionChanged()
     {
         OnPropertyChanged(nameof(IsLan));
+        OnPropertyChanged(nameof(IsTeam));
+        OnPropertyChanged(nameof(TeamCodeText));
         OnPropertyChanged(nameof(ConnectionText));
         OnPropertyChanged(nameof(ConnectServerLabel));
         OnPropertyChanged(nameof(LanHostText));

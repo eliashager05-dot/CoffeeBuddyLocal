@@ -81,12 +81,23 @@ public sealed class AppSettings
     [JsonIgnore]
     public bool IsLan => Lan.LocalNetwork.Is(ServerUrl);
 
+    /// <summary>„Alle“ läuft über einen Team-Code (öffentlicher Vermittlungsserver, siehe <see cref="Lan.TeamNetwork"/>).</summary>
+    [JsonIgnore]
+    public bool IsTeam => Lan.TeamCode.Is(ServerUrl);
+
+    /// <summary>„Alle“ liegt auf einem echten Server (nicht lokales Netzwerk, nicht Team-Code).</summary>
+    [JsonIgnore]
+    public bool IsServer => IsConfigured && !IsLan && !IsTeam;
+
+    /// <summary>Echter Server, kein lokales Netzwerk und kein Team-Code.</summary>
+    public static bool IsServerUrl(string url) => url.Length > 0 && !Lan.LocalNetwork.Is(url) && !Lan.TeamCode.Is(url);
+
     /// <summary>Server, den das Fenster „Räume“ vorschlägt: der aktuelle, sonst der zuletzt benutzte, sonst der eines Raums.</summary>
     [JsonIgnore]
     public string SuggestedServerUrl =>
-        IsConfigured && !IsLan ? ServerUrl
+        IsServer ? ServerUrl
         : LastServerUrl.Length > 0 ? LastServerUrl
-        : Rooms.Select(r => r.ServerUrl).FirstOrDefault(u => !Lan.LocalNetwork.Is(u)) ?? "";
+        : Rooms.Select(r => r.ServerUrl).FirstOrDefault(IsServerUrl) ?? "";
 
     /// <summary>Der offene Bereich von <see cref="ServerUrl"/>, mit <see cref="SavedRoom.Active"/> aus <see cref="LobbyActive"/>.</summary>
     [JsonIgnore]
@@ -129,9 +140,11 @@ public sealed class AppSettings
 
     private void SetServer(string serverUrl)
     {
-        if (IsConfigured && !IsLan) LastServerUrl = ServerUrl; // der bisherige, falls es jetzt ins lokale Netzwerk geht
-        ServerUrl = Lan.LocalNetwork.Is(serverUrl) ? Lan.LocalNetwork.ServerUrl : NormalizeUrl(serverUrl);
-        if (IsConfigured && !IsLan) LastServerUrl = ServerUrl;
+        if (IsServer) LastServerUrl = ServerUrl; // der bisherige, falls es jetzt ins lokale Netzwerk / zum Team-Code geht
+        ServerUrl = Lan.LocalNetwork.Is(serverUrl) ? Lan.LocalNetwork.ServerUrl
+            : Lan.TeamCode.Is(serverUrl) ? Lan.TeamCode.Url(serverUrl)
+            : NormalizeUrl(serverUrl);
+        if (IsServer) LastServerUrl = ServerUrl;
     }
 
     /// <summary>Betritt bzw. verlässt einen Raum (er bleibt gemerkt). Ein unbekannter Raum wird dabei aufgenommen.</summary>
@@ -186,7 +199,7 @@ public sealed class AppSettings
         if (string.IsNullOrWhiteSpace(settings.DisplayName)) settings.DisplayName = defaultDisplayName;
         settings.ServerUrl = NormalizeUrl(settings.ServerUrl ?? "");
         settings.LastServerUrl = NormalizeUrl(settings.LastServerUrl ?? "");
-        if (settings.LastServerUrl.Length == 0 && settings.IsConfigured && !settings.IsLan) settings.LastServerUrl = settings.ServerUrl;
+        if (settings.LastServerUrl.Length == 0 && settings.IsServer) settings.LastServerUrl = settings.ServerUrl;
         settings.Rooms ??= [];
         settings.MutedBuddies ??= [];
         // Alte Dateien kennen nur einen Raum („teamKey“ bzw. „roomCode“) und kein „lobbyActive“: der wird der aktive.
