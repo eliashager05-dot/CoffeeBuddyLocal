@@ -25,6 +25,11 @@
     <Using Include="System.IO" />
   </ItemGroup>
 
+  <!-- Giphy-Schlüssel für die GIF-Suche ohne Server (Lan/GiphyKey.cs); kommt beim Release aus dem Secret GIPHY_API_KEY. -->
+  <ItemGroup Condition="'$(GiphyApiKey)' != ''">
+    <AssemblyMetadata Include="GiphyApiKey" Value="$(GiphyApiKey)" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="H.NotifyIcon.Wpf" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />

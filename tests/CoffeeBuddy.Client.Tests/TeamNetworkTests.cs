@@ -108,6 +108,21 @@ public sealed class TeamNetworkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Host_uses_the_giphy_key_for_gif_search()
+    {
+        // Ohne Schlüssel: GIFs aus. Mit (hier ungültigem) Schlüssel fragt der Gastgeber Giphy – das schlägt fehl,
+        // aber mit einer anderen Meldung: der Schlüssel ist also beim eingebauten Server angekommen.
+        await using (var without = await TeamUser.Start(_dir, "alice", "Alice", TeamCode.Generate(), [_endpoint]))
+        {
+            var error = await Assert.ThrowsAnyAsync<Exception>(() => without.Connection.SearchGifsAsync("kaffee"));
+            Assert.Contains("nicht eingerichtet", error.Message);
+        }
+        await using var with = await TeamUser.Start(_dir, "bob", "Bob", TeamCode.Generate(), [_endpoint], giphyApiKey: "ungueltig");
+        var failed = await Assert.ThrowsAnyAsync<Exception>(() => with.Connection.SearchGifsAsync("kaffee"));
+        Assert.DoesNotContain("nicht eingerichtet", failed.Message);
+    }
+
+    [Fact]
     public void Team_codes_are_normalized_and_validated()
     {
         var code = TeamCode.Generate();
@@ -237,12 +252,13 @@ public sealed class TeamNetworkTests : IAsyncLifetime
             get { lock (_lock) return _buddies; }
         }
 
-        public static async Task<TeamUser> Start(string dir, string id, string name, string code, IReadOnlyList<DnsEndPoint> brokers)
+        public static async Task<TeamUser> Start(string dir, string id, string name, string code, IReadOnlyList<DnsEndPoint> brokers,
+            string giphyApiKey = "")
         {
             var cli = new CommandLine(id, Path.Combine(dir, id), null, false);
             Directory.CreateDirectory(cli.DataDir);
-            var settings = new AppSettings { ServerUrl = TeamCode.Url(code), LobbyActive = true, DisplayName = name };
-            var teams = new TeamNetworks(cli, NullLoggerFactory.Instance, brokers);
+            var settings = new AppSettings { ServerUrl = TeamCode.Url(code), LobbyActive = true, DisplayName = name, GiphyApiKey = giphyApiKey };
+            var teams = new TeamNetworks(cli, NullLoggerFactory.Instance, brokers, settings);
             var connection = new RoomConnections(cli, settings, NullLoggerFactory.Instance, lan: null, teams: teams);
             var user = new TeamUser(teams, teams.Get(code), connection);
             await connection.StartAsync(CancellationToken.None);

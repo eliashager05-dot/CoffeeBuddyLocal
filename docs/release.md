@@ -32,3 +32,10 @@ vpk pack -u CoffeeBuddy -v 0.0.1 -p $env:TEMP\cb-publish -e CoffeeBuddy.Client.e
 In `cb-releases` liegen danach `CoffeeBuddy-win-Setup.exe`, das Full-Paket (`.nupkg`) und
 `releases.win.json`. Beim Start aus `dotnet run`/Debug ist der Client nicht installiert; die
 Update-Prüfung wird dann still übersprungen.
+
+## GIFs ohne Server (Secret `GIPHY_API_KEY`)
+
+Im lokalen Netzwerk und mit Team-Code sucht der Gastgeber-PC die GIFs selbst bei Giphy. Den Schlüssel dafür bekommt die App
+beim Release aus dem Repository-Secret `GIPHY_API_KEY` (GitHub → Settings → Secrets and variables → Actions). Den Schlüssel
+auf developers.giphy.com als App vom Typ **API** anlegen. Ohne Secret bleibt die GIF-Suche dort leer. Der Schlüssel steckt
+damit in der verteilten App; wer ihn ersetzen will, trägt einen eigenen als `giphyApiKey` in `%APPDATA%\CoffeeBuddy\settings.json` ein.

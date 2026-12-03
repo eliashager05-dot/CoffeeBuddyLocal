@@ -39,6 +39,11 @@ public sealed class AppSettings
     public string LastServerUrl { get; set; } = "";
     /// <summary>Im offenen Bereich „Alle“ von <see cref="ServerUrl"/>. null nur beim Lesen alter Dateien.</summary>
     public bool? LobbyActive { get; set; }
+    /// <summary>
+    /// Eigener Giphy-Schlüssel für die GIF-Suche, wenn dieser PC Gastgeber ist (lokales Netzwerk, Team-Code).
+    /// Leer = der im Build hinterlegte (<see cref="Lan.GiphyKey"/>).
+    /// </summary>
+    public string GiphyApiKey { get; set; } = "";
     /// <summary>Lokales Netzwerk: dieser PC ist immer Gastgeber (siehe <see cref="Lan.LanNetwork"/>).</summary>
     public bool LanHost { get; set; }
     public string DisplayName { get; set; } = "";

@@ -692,7 +692,8 @@ public static class BuddyConnectionServiceCollectionExtensions
         // Vor RoomConnections, damit es beim Beenden danach stoppt (Gastgeber erst, wenn die eigenen Verbindungen zu sind).
         .AddSingleton<LanNetwork>()
         .AddHostedService(sp => sp.GetRequiredService<LanNetwork>())
-        .AddSingleton(sp => new TeamNetworks(sp.GetRequiredService<CommandLine>(), sp.GetRequiredService<ILoggerFactory>()))
+        .AddSingleton(sp => new TeamNetworks(sp.GetRequiredService<CommandLine>(), sp.GetRequiredService<ILoggerFactory>(),
+            settings: sp.GetRequiredService<AppSettings>()))
         .AddHostedService(sp => sp.GetRequiredService<TeamNetworks>())
         .AddSingleton<RoomConnections>()
         .AddSingleton<IBuddyConnection>(sp => sp.GetRequiredService<RoomConnections>())

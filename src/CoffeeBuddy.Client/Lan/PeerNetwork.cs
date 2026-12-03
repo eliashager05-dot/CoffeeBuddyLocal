@@ -34,6 +34,7 @@ public abstract class PeerNetwork : IHostedService, IAsyncDisposable
     private static readonly TimeSpan AskWait = TimeSpan.FromMilliseconds(1500);
 
     private readonly string _dataDir;
+    private readonly AppSettings? _settings;
     private readonly SemaphoreSlim _resolve = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
     /// <summary>Andere Gastgeber nach Id.</summary>
@@ -46,9 +47,10 @@ public abstract class PeerNetwork : IHostedService, IAsyncDisposable
     private long _hostingSince;
     private int _disposed;
 
-    protected PeerNetwork(string dataDir, ILogger logger)
+    protected PeerNetwork(string dataDir, ILogger logger, AppSettings? settings)
     {
         _dataDir = dataDir;
+        _settings = settings;
         Logger = logger;
     }
 
@@ -343,6 +345,8 @@ public abstract class PeerNetwork : IHostedService, IAsyncDisposable
                 builder.Logging.AddDebug();
                 builder.Configuration["ConnectionStrings:Db"] = $"Data Source={Path.Combine(_dataDir, DatabaseFile)}";
                 builder.Configuration["CoffeeBuddy:OpenLobby"] = "true";
+                // GIF-Suche: der Gastgeber sucht für alle bei Giphy (wie ein normaler Server mit CB_GIPHY_API_KEY).
+                if (GiphyKey.Resolve(_settings) is { } giphy) builder.Configuration["CoffeeBuddy:GiphyApiKey"] = giphy;
             });
         try
         {

@@ -18,9 +18,12 @@ jobs:
         with: { dotnet-version: '10.0.x' }
       - run: dotnet test CoffeeBuddy.sln
       # Kein Server im Build: Server-Adresse und Raum gibt jeder beim ersten Start selbst an.
+      # Giphy-Schlüssel für die GIF-Suche ohne Server (lokales Netzwerk, Team-Code); ohne Secret bleiben GIFs dort aus.
       - name: Publish
         shell: pwsh
-        run: dotnet publish src/CoffeeBuddy.Client -p:PublishProfile=win-x64 "-p:Version=$env:VERSION" -o publish
+        env:
+          GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
+        run: dotnet publish src/CoffeeBuddy.Client -p:PublishProfile=win-x64 "-p:Version=$env:VERSION" "-p:GiphyApiKey=$env:GIPHY_API_KEY" -o publish
       - run: dotnet tool install -g vpk
       - name: Pack
         shell: pwsh

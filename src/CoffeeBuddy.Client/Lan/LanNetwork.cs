@@ -37,7 +37,7 @@ public sealed class LanNetwork : PeerNetwork
     private Task _receiveLoop = Task.CompletedTask;
 
     public LanNetwork(CommandLine cli, ILogger<LanNetwork> logger, AppSettings? settings = null)
-        : base(cli.DataDir, logger)
+        : base(cli.DataDir, logger, settings)
     {
         _settings = settings;
     }

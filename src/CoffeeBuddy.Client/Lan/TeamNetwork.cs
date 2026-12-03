@@ -95,8 +95,8 @@ public sealed class TeamNetwork : PeerNetwork
     /// <summary>Port des eigenen eingebauten Servers, solange man Gastgeber ist.</summary>
     private volatile int _serverPort;
 
-    public TeamNetwork(string dataDir, string code, ILogger logger, IReadOnlyList<DnsEndPoint>? brokers = null)
-        : base(dataDir, logger)
+    public TeamNetwork(string dataDir, string code, ILogger logger, IReadOnlyList<DnsEndPoint>? brokers = null, AppSettings? settings = null)
+        : base(dataDir, logger, settings)
     {
         Code = TeamCode.Normalize(code) ?? throw new ArgumentException("Ungültiger Team-Code.", nameof(code));
         _brokers = brokers ?? PublicBrokers;
@@ -493,7 +493,8 @@ public sealed class TeamNetwork : PeerNetwork
 }
 
 /// <summary>Die <see cref="TeamNetwork"/>s der aktiven Team-Räume (meist einer), angelegt bei Bedarf.</summary>
-public sealed class TeamNetworks(CommandLine cli, ILoggerFactory loggers, IReadOnlyList<DnsEndPoint>? brokers = null)
+public sealed class TeamNetworks(CommandLine cli, ILoggerFactory loggers, IReadOnlyList<DnsEndPoint>? brokers = null,
+    AppSettings? settings = null)
     : IHostedService, IAsyncDisposable
 {
     private readonly Lock _lock = new();
@@ -505,7 +506,7 @@ public sealed class TeamNetworks(CommandLine cli, ILoggerFactory loggers, IReadO
         lock (_lock)
         {
             if (!_networks.TryGetValue(normalized, out var network))
-                _networks[normalized] = network = new TeamNetwork(cli.DataDir, normalized, loggers.CreateLogger<TeamNetwork>(), brokers);
+                _networks[normalized] = network = new TeamNetwork(cli.DataDir, normalized, loggers.CreateLogger<TeamNetwork>(), brokers, settings);
             return network;
         }
     }
