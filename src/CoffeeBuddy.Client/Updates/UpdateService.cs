@@ -19,7 +19,7 @@ public interface IUpdateSource
 
 public sealed class VelopackUpdateSource : IUpdateSource
 {
-    public const string RepoUrl = "https://github.com/BenjaminBiber/coffe-buddy";
+    public const string RepoUrl = "https://github.com/eliashager05-dot/CoffeeBuddyLocal";
 
     private readonly UpdateManager _manager = new(new GithubSource(RepoUrl, null, false));
     private UpdateInfo? _ready;

@@ -2,7 +2,7 @@
 
 Der Windows-Client wird mit [Velopack](https://velopack.io) verteilt: ein `CoffeeBuddy-win-Setup.exe`
 zur Erstinstallation, danach aktualisiert sich der Client selbst aus den GitHub Releases von
-`BenjaminBiber/coffe-buddy` (öffentlich, ohne Token).
+`eliashager05-dot/CoffeeBuddyLocal` (öffentlich, ohne Token).
 
 ## Ablauf
 

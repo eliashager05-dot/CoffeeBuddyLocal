@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/BenjaminBiber/coffe-buddy/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/BenjaminBiber/coffe-buddy?label=Release&color=8b5e3c"></a>
+  <a href="https://github.com/eliashager05-dot/CoffeeBuddyLocal/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/eliashager05-dot/CoffeeBuddyLocal?label=Release&color=8b5e3c"></a>
   <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4">
   <img alt="Lizenz" src="https://img.shields.io/badge/Lizenz-propriet%C3%A4r-5a3a28">
@@ -68,7 +68,7 @@ Wer gerade im Meeting ist, wird nicht gestört.
 
 ## Installation
 
-1. Unter [Releases](https://github.com/BenjaminBiber/coffe-buddy/releases/latest) `CoffeeBuddy-win-Setup.exe` herunterladen und starten.
+1. Unter [Releases](https://github.com/eliashager05-dot/CoffeeBuddyLocal/releases/latest) `CoffeeBuddy-win-Setup.exe` herunterladen und starten.
 2. Beim ersten Start die **Server-Adresse** eingeben – du siehst dann alle, die mit dem Server verbunden sind.
    Danach deinen Avatar bauen. Eigene **Räume** erstellen oder per Code beitreten geht jederzeit im Tray-Menü unter „Räume …“.
 3. Fertig: Coffee Buddy startet ab jetzt automatisch mit Windows und aktualisiert sich selbst.
