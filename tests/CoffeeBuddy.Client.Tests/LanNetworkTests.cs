@@ -75,6 +75,21 @@ public sealed class LanNetworkTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Lan_connections_never_go_through_the_system_proxy()
+    {
+        var options = new Microsoft.AspNetCore.Http.Connections.Client.HttpConnectionOptions();
+        BuddyConnection.BypassProxy(options);
+
+        using var handler = new HttpClientHandler();
+        Assert.Same(handler, options.HttpMessageHandlerFactory!(handler));
+        Assert.False(handler.UseProxy);
+
+        using var ws = new System.Net.WebSockets.ClientWebSocket();
+        options.WebSocketConfiguration!(ws.Options);
+        Assert.Null(ws.Options.Proxy);
+    }
+
+    [Fact]
     public async Task RoomApi_accepts_lan_and_rejects_rooms_with_code_there()
     {
         var api = new RoomApi();

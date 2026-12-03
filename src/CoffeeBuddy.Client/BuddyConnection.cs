@@ -44,6 +44,24 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         if (resolveServer is null) _hub = CreateHub(_url);
     }
 
+    /// <summary>
+    /// Lokales Netzwerk: direkt zum Gastgeber, nie über den Proxy aus den Windows-Einstellungen. Ein Firmen-Proxy kommt
+    /// nicht an Adressen im eigenen Netz (z. B. 192.168.x.x) und antwortet nach einer Minute mit 503.
+    /// </summary>
+    internal static void BypassProxy(Microsoft.AspNetCore.Http.Connections.Client.HttpConnectionOptions o)
+    {
+        o.HttpMessageHandlerFactory = handler =>
+        {
+            switch (handler)
+            {
+                case System.Net.Http.HttpClientHandler h: h.UseProxy = false; break;
+                case System.Net.Http.SocketsHttpHandler s: s.UseProxy = false; break;
+            }
+            return handler;
+        };
+        o.WebSocketConfiguration = ws => ws.Proxy = null;
+    }
+
     private HubConnection CreateHub(string serverUrl)
     {
         var room = Room;
@@ -52,6 +70,7 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
             {
                 // Ohne Code landet man im offenen Bereich „Alle“.
                 if (!room.IsLobby) o.Headers[HubRoutes.RoomCodeHeader] = room.Code;
+                if (_resolveServer is not null) BypassProxy(o);
                 _configureHttp?.Invoke(o);
             })
             .AddJsonProtocol(o => CoffeeBuddyJson.Configure(o.PayloadSerializerOptions));
