@@ -402,6 +402,12 @@ public interface IBuddyHub
     Task<CardTableView> OpenCardTableFor(string[] invited, CardGame game);
     /// <summary>Blackjack: ziehen, bleiben, verdoppeln oder (nach der Abrechnung) die nächste Runde geben lassen.</summary>
     Task BlackjackMove(Guid tableId, BlackjackAction action);
+    /// <summary>Wie <see cref="OpenCardTableFor"/>; eigene Methode, damit ältere Server Durak und Tic-Tac-Toe verständlich ablehnen.</summary>
+    Task<CardTableView> OpenGameTable(string[] invited, CardGame game);
+    /// <summary>Durak: angreifen/beilegen, schlagen, aufnehmen, fertig.</summary>
+    Task DurakMove(Guid tableId, DurakMove move);
+    /// <summary>Tic-Tac-Toe: Feld 0–8 setzen oder <see cref="TicTacToeRules.Rematch"/>.</summary>
+    Task TicTacToeMove(Guid tableId, int cell);
 }
 
 public interface IBuddyClient

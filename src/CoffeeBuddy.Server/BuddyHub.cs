@@ -132,6 +132,12 @@ public class BuddyHub(
 
     public Task BlackjackMove(Guid tableId, BlackjackAction action) => CurrentRoom.Cards.Blackjack(CurrentUserId, tableId, action);
 
+    public Task<CardTableView> OpenGameTable(string[] invited, CardGame game) => CurrentRoom.Cards.Open(CurrentUserId, invited, game);
+
+    public Task DurakMove(Guid tableId, DurakMove move) => CurrentRoom.Cards.Durak(CurrentUserId, tableId, move);
+
+    public Task TicTacToeMove(Guid tableId, int cell) => CurrentRoom.Cards.TicTacToe(CurrentUserId, tableId, cell);
+
     public Task<int> GetImageLimit() => Task.FromResult(Images.MaxBytes);
 
     public Task<IReadOnlyList<GifInfo>> SearchGifs(string query)

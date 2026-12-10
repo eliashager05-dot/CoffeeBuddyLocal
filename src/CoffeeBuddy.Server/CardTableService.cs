@@ -53,7 +53,10 @@ public sealed class CardTableService(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (wanted.Count == 0) throw new HubException("Lade mindestens einen Buddy ein");
-        if (wanted.Count > CardRules.MaxPlayers - 1) throw new HubException($"Höchstens {CardRules.MaxPlayers} Leute an einem Tisch");
+        if (!Enum.IsDefined(game)) throw new HubException("Unbekanntes Spiel");
+        var max = CardRules.MaxPlayersFor(game);
+        if (wanted.Count > max - 1)
+            throw new HubException(game == CardGame.TicTacToe ? "Tic-Tac-Toe spielt man zu zweit – lade genau einen Buddy ein" : $"Höchstens {max} Leute an einem Tisch");
 
         var now = time.GetUtcNow();
         var box = new Outbox();
@@ -110,6 +113,12 @@ public sealed class CardTableService(
 
     public Task Blackjack(string from, Guid tableId, BlackjackAction action) =>
         Change(tableId, (entry, now, _) => entry.Table.Blackjack(from, action, now));
+
+    public Task Durak(string from, Guid tableId, DurakMove move) =>
+        Change(tableId, (entry, now, _) => entry.Table.Durak(from, move, now));
+
+    public Task TicTacToe(string from, Guid tableId, int cell) =>
+        Change(tableId, (entry, now, _) => entry.Table.TicTacToe(from, cell, now));
 
     public Task Catch(string from, Guid tableId, string? target) =>
         Change(tableId, (entry, _, _) => entry.Table.Catch(from, target ?? ""));

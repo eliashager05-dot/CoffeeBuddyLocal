@@ -20,8 +20,8 @@ public sealed class CardTable
     private bool _hasDrawn;
     /// <summary>Hat zuletzt auf eine Karte gespielt, ohne zu rufen; bis der Nächste etwas tut.</summary>
     private string? _catchable;
-    /// <summary>Gesetzt, sobald ein Blackjack-Tisch startet.</summary>
-    private BlackjackGame? _blackjack;
+    /// <summary>Blackjack, Durak, Tic-Tac-Toe: gesetzt, sobald das Spiel startet (beim Ablegespiel null).</summary>
+    private ITableGame? _engine;
 
     public sealed class Seat(string userId, string displayName, AvatarRecipe? avatar, bool joined)
     {
@@ -43,13 +43,15 @@ public sealed class CardTable
         _random = random;
         _seats.Add(new Seat(hostId, hostName, hostAvatar, joined: true));
         Deadline = now + CardRules.LobbyTime;
-        Log = game == CardGame.Blackjack ? $"{hostName} eröffnet einen Blackjack-Tisch." : $"{hostName} eröffnet den Kaffeeklatsch.";
+        Log = game == CardGame.Shedding ? $"{hostName} eröffnet den Kaffeeklatsch." : $"{hostName} eröffnet einen Tisch: {CardRules.GameName(game)}.";
     }
 
     public CardGame Game { get; }
 
-    /// <summary>Blackjack-Runde (Tests); null beim Ablegespiel oder vor dem Start.</summary>
-    public BlackjackGame? BlackjackRound => _blackjack;
+    /// <summary>Das laufende Spiel (Tests); null beim Ablegespiel oder vor dem Start.</summary>
+    public BlackjackGame? BlackjackRound => _engine as BlackjackGame;
+    public DurakGame? DurakRound => _engine as DurakGame;
+    public TicTacToeGame? TicTacToeRound => _engine as TicTacToeGame;
 
     public Guid Id { get; }
     public string HostId { get; }
@@ -59,7 +61,7 @@ public sealed class CardTable
     public string Log { get; private set; }
     public string? WinnerId { get; private set; }
     public IReadOnlyList<Seat> Seats => _seats;
-    public string? CurrentId => Phase != TablePhase.Playing ? null : _blackjack is { } bj ? bj.CurrentId : _seats[_current].UserId;
+    public string? CurrentId => Phase != TablePhase.Playing ? null : _engine is { } engine ? engine.CurrentId : _seats[_current].UserId;
 
     public bool Has(string userId) => Find(userId) is not null;
 
@@ -70,7 +72,9 @@ public sealed class CardTable
     public void Invite(string userId, string displayName, AvatarRecipe? avatar)
     {
         if (Phase != TablePhase.Lobby || Has(userId)) return;
-        if (_seats.Count >= CardRules.MaxPlayers) throw new HubException($"Höchstens {CardRules.MaxPlayers} Leute an einem Tisch");
+        var max = CardRules.MaxPlayersFor(Game);
+        if (_seats.Count >= max)
+            throw new HubException(Game == CardGame.TicTacToe ? "Tic-Tac-Toe spielt man zu zweit" : $"Höchstens {max} Leute an einem Tisch");
         _seats.Add(new Seat(userId, displayName, avatar, joined: false));
     }
 
@@ -102,12 +106,17 @@ public sealed class CardTable
 
         var dropped = _seats.Where(s => !s.Joined).ToList();
         _seats.RemoveAll(s => !s.Joined);
-        if (Game == CardGame.Blackjack)
+        if (Game != CardGame.Shedding)
         {
-            _blackjack = new BlackjackGame(_seats, _random);
+            _engine = Game switch
+            {
+                CardGame.Blackjack => new BlackjackGame(_seats, _random),
+                CardGame.Durak => new DurakGame(_seats, _random),
+                _ => new TicTacToeGame(_seats, _random),
+            };
             Phase = TablePhase.Playing;
-            _blackjack.Deal(now);
-            SyncBlackjack();
+            _engine.Begin(now);
+            Sync();
             return dropped;
         }
         _deck.AddRange(CardRules.NewDeck());
@@ -204,25 +213,56 @@ public sealed class CardTable
     /// <summary>Blackjack: ziehen, bleiben, verdoppeln, nächste Runde.</summary>
     public void Blackjack(string userId, BlackjackAction action, DateTimeOffset now)
     {
-        if (Phase != TablePhase.Playing) throw new HubException(Phase == TablePhase.Lobby ? "Das Spiel hat noch nicht angefangen" : "Das Spiel ist vorbei");
-        var seat = Find(userId) ?? throw new HubException("Du sitzt nicht an diesem Tisch");
-        if (_blackjack is null) throw new HubException("Hier wird nicht Blackjack gespielt");
+        var (seat, game) = Playing<BlackjackGame>(userId, CardGame.Blackjack);
         if (!Enum.IsDefined(action)) throw new HubException("Unbekannter Zug");
-        _blackjack.Act(userId, action, now);
+        game.Act(userId, action, now);
         if (action != BlackjackAction.NextRound) seat.Missed = 0;
-        SyncBlackjack();
+        Sync();
     }
 
-    private void SyncBlackjack()
+    /// <summary>Durak: angreifen/beilegen, schlagen, aufnehmen, fertig.</summary>
+    public void Durak(string userId, DurakMove move, DateTimeOffset now)
     {
-        Deadline = _blackjack!.Deadline;
-        Log = _blackjack.Log;
+        var (seat, game) = Playing<DurakGame>(userId, CardGame.Durak);
+        if (move is null || !Enum.IsDefined(move.Action)) throw new HubException("Unbekannter Zug");
+        game.Act(userId, move, now);
+        seat.Missed = 0;
+        Sync();
+    }
+
+    /// <summary>Tic-Tac-Toe: Feld setzen oder Revanche.</summary>
+    public void TicTacToe(string userId, int cell, DateTimeOffset now)
+    {
+        var (seat, game) = Playing<TicTacToeGame>(userId, CardGame.TicTacToe);
+        game.Act(userId, cell, now);
+        if (cell != TicTacToeRules.Rematch) seat.Missed = 0;
+        Sync();
+    }
+
+    private (Seat Seat, T Game) Playing<T>(string userId, CardGame game) where T : class, ITableGame
+    {
+        if (Phase != TablePhase.Playing) throw new HubException(Phase == TablePhase.Lobby ? "Das Spiel hat noch nicht angefangen" : "Das Spiel ist vorbei");
+        var seat = Find(userId) ?? throw new HubException("Du sitzt nicht an diesem Tisch");
+        if (_engine is not T engine) throw new HubException($"Hier wird nicht {CardRules.GameName(game)} gespielt");
+        return (seat, engine);
+    }
+
+    /// <summary>Stand des Spiels übernehmen; ist es nach seinen Regeln vorbei, ist der Tisch vorbei.</summary>
+    private void Sync()
+    {
+        Deadline = _engine!.Deadline;
+        Log = _engine.Log;
+        if (_engine.Over)
+        {
+            Phase = TablePhase.Finished;
+            WinnerId = _engine.WinnerId;
+        }
     }
 
     /// <summary>„Erwischt!“: wer auf eine Karte gespielt hat, ohne zu rufen, zieht Strafkarten.</summary>
     public void Catch(string userId, string target)
     {
-        if (_blackjack is not null) throw new HubException("Hier wird Blackjack gespielt");
+        if (_engine is not null) throw new HubException($"Hier wird {CardRules.GameName(Game)} gespielt");
         var catcher = Find(userId) ?? throw new HubException("Du sitzt nicht an diesem Tisch");
         if (Phase != TablePhase.Playing) throw new HubException("Das Spiel läuft gerade nicht");
         if (Same(userId, target)) throw new HubException("Dich selbst kannst du nicht erwischen");
@@ -238,16 +278,17 @@ public sealed class CardTable
     public Seat? Timeout(DateTimeOffset now)
     {
         if (Phase != TablePhase.Playing || now < Deadline) return null;
-        if (_blackjack is not null)
+        if (_engine is not null)
         {
-            var sleeper = _blackjack.Timeout(now) is { } id ? Find(id) : null;
-            if (sleeper is not null && ++sleeper.Missed >= CardRules.MaxMissedTurns)
+            var sleeper = _engine.Timeout(now) is { } id ? Find(id) : null;
+            Sync();
+            if (Phase == TablePhase.Playing && sleeper is not null && ++sleeper.Missed >= CardRules.MaxMissedTurns)
             {
+                var log = Log;
                 Leave(sleeper.UserId, now);
-                Log = $"{sleeper.DisplayName} schläft am Tisch ein und muss gehen. " + Log;
+                Log = $"{log} {sleeper.DisplayName} schläft am Tisch ein und muss gehen. {Log}";
                 return sleeper;
             }
-            SyncBlackjack();
             return null;
         }
         var seat = _seats[_current];
@@ -278,17 +319,17 @@ public sealed class CardTable
         Log = $"{seat.DisplayName} verlässt den Tisch.";
         if (Phase != TablePhase.Playing) return;
 
-        if (_blackjack is not null)
+        if (_engine is not null)
         {
-            // Blackjack geht auch allein gegen den Barista weiter
+            // Blackjack geht auch allein gegen den Barista weiter; Durak und Tic-Tac-Toe entscheidet das Spiel selbst
             if (_seats.Count == 0)
             {
                 Phase = TablePhase.Finished;
                 return;
             }
             var log = Log;
-            _blackjack.Remove(userId, now);
-            SyncBlackjack();
+            _engine.Remove(userId, now);
+            Sync();
             Log = log + " " + Log;
             return;
         }
@@ -322,16 +363,17 @@ public sealed class CardTable
     {
         var me = Find(userId);
         var onTurn = CurrentId is { } current && Same(current, userId);
-        if (Game == CardGame.Blackjack)
+        if (Game != CardGame.Shedding)
         {
-            var bj = _blackjack?.View();
             return new CardTableView(Id, HostId, Phase,
                 _seats.Select(s => new TableSeat(s.UserId, s.DisplayName, s.Avatar, s.Joined,
-                    bj?.Hands.FirstOrDefault(h => Same(h.UserId, s.UserId))?.Cards.Count ?? 0, false, false)).ToList(),
+                    _engine?.CardCount(s.UserId) ?? 0, false, false)).ToList(),
                 CurrentId, true, null, null, 0, [], false, Phase == TablePhase.Finished ? null : Deadline, Log, WinnerId)
             {
                 Game = Game,
-                Blackjack = bj,
+                Blackjack = (_engine as BlackjackGame)?.View(),
+                Durak = (_engine as DurakGame)?.View(userId),
+                TicTacToe = (_engine as TicTacToeGame)?.View(),
             };
         }
         return new CardTableView(Id, HostId, Phase,
@@ -346,7 +388,7 @@ public sealed class CardTable
 
     private Seat OnTurn(string userId)
     {
-        if (_blackjack is not null) throw new HubException("Hier wird Blackjack gespielt");
+        if (_engine is not null) throw new HubException($"Hier wird {CardRules.GameName(Game)} gespielt");
         if (Phase != TablePhase.Playing) throw new HubException(Phase == TablePhase.Lobby ? "Das Spiel hat noch nicht angefangen" : "Das Spiel ist vorbei");
         var seat = Find(userId) ?? throw new HubException("Du sitzt nicht an diesem Tisch");
         if (!ReferenceEquals(seat, _seats[_current])) throw new HubException($"{_seats[_current].DisplayName} ist dran");

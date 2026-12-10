@@ -2,12 +2,13 @@ using System.Windows;
 using CoffeeBuddy.Client.Games;
 using CoffeeBuddy.Client.Messages;
 using CoffeeBuddy.Client.Requests;
+using CoffeeBuddy.Shared;
 
 namespace CoffeeBuddy.Client.Tray;
 
 /// <summary>
 /// Verbindungszustand und die Buddies, die gerade online sind. Je Person ein Untermenü mit allem, was man ihr
-/// schicken kann: jeder Anfragetyp, „Nachricht“ mit den Emotionen, „Schere, Stein, Papier …“, „Mogg-Battle“, „Kaffeeklatsch“ und „Stummschalten“
+/// schicken kann: jeder Anfragetyp, „Nachricht“ mit den Emotionen, „Schere, Stein, Papier …“, „Mogg-Battle“, „Kaffeeklatsch“, „Tic-Tac-Toe“ und „Stummschalten“
 /// bzw. „Stumm aufheben“.
 /// </summary>
 public sealed class OnlineBuddiesMenu(
@@ -63,7 +64,13 @@ public sealed class OnlineBuddiesMenu(
             if (mogs is not null)
                 children.Add(MogEntry(mogs, buddy.UserId));
             if (cards is not null)
+            {
                 children.Add(new MenuNode(CardTexts.MenuEntry) { ToolTip = CardTexts.MenuTip, Click = () => cards.Show([buddy.UserId]) });
+                children.Add(new MenuNode(CardTexts.TicTacToeEntry)
+                {
+                    ToolTip = CardTexts.TicTacToeTip, Click = () => cards.Show([buddy.UserId], CardGame.TicTacToe),
+                });
+            }
             children.Add(MenuNode.Separator);
             children.Add(new MenuNode(muted ? "Stumm aufheben" : "Stummschalten")
             {

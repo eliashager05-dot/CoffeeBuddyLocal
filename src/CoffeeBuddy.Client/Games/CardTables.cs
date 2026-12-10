@@ -75,7 +75,9 @@ public sealed class CardTables
         var wanted = invited.Where(i => !string.IsNullOrWhiteSpace(i) && !CardTexts.IsMe(i, Me))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (wanted.Length == 0) throw new InvalidOperationException("Lade mindestens einen Buddy ein");
-        if (wanted.Length > CardRules.MaxPlayers - 1) throw new InvalidOperationException($"Höchstens {CardRules.MaxPlayers - 1} Mitspieler");
+        var max = CardRules.MaxPlayersFor(game) - 1;
+        if (wanted.Length > max)
+            throw new InvalidOperationException(max == 1 ? $"{CardRules.GameName(game)} spielt man zu zweit – lade genau einen Buddy ein" : $"Höchstens {max} Mitspieler");
         var view = await _connection.OpenCardTableAsync(wanted, game);
         Apply(view);
         var missing = CardTexts.Missing(view, wanted).Select(_directory.NameOf).ToList();
@@ -109,6 +111,26 @@ public sealed class CardTables
     /// <summary>Blackjack: ziehen, bleiben, verdoppeln oder die nächste Runde geben lassen.</summary>
     public Task BlackjackAsync(Guid tableId, BlackjackAction action) => _connection.BlackjackMoveAsync(tableId, action);
 
+    /// <summary>Durak: angreifen bzw. beilegen.</summary>
+    public Task DurakAttackAsync(Guid tableId, FrenchCard card) => _connection.DurakMoveAsync(tableId, new DurakMove(DurakAction.Attack, card.Id));
+
+    /// <summary>Durak: den Angriff Nummer <paramref name="target"/> mit <paramref name="card"/> schlagen.</summary>
+    public Task DurakDefendAsync(Guid tableId, FrenchCard card, int target) =>
+        _connection.DurakMoveAsync(tableId, new DurakMove(DurakAction.Defend, card.Id, target));
+
+    public Task DurakTakeAsync(Guid tableId) => _connection.DurakMoveAsync(tableId, new DurakMove(DurakAction.Take));
+
+    public Task DurakDoneAsync(Guid tableId) => _connection.DurakMoveAsync(tableId, new DurakMove(DurakAction.Done));
+
+    /// <summary>Tic-Tac-Toe: Feld 0–8 setzen.</summary>
+    public Task TicTacToeAsync(Guid tableId, int cell)
+    {
+        if (cell is < 0 or > 8) throw new InvalidOperationException("Dieses Feld gibt es nicht");
+        return _connection.TicTacToeMoveAsync(tableId, cell);
+    }
+
+    public Task RematchAsync(Guid tableId) => _connection.TicTacToeMoveAsync(tableId, TicTacToeRules.Rematch);
+
     /// <summary>Tisch verlassen (oder als Gastgeber die Lobby abräumen); ein vorbei-Tisch wird nur vergessen.</summary>
     public async Task LeaveAsync(Guid tableId)
     {
@@ -134,7 +156,8 @@ public interface ICardTableUi
 public interface ICardInviteDialog
 {
     /// <param name="preselected">Schon angekreuzt (z. B. der Buddy, bei dem man im Menü war).</param>
-    void Show(IReadOnlyCollection<string> preselected);
+    /// <param name="game">Vorausgewähltes Spiel.</param>
+    void Show(IReadOnlyCollection<string> preselected, CardGame game = CardGame.Shedding);
 }
 
 /// <summary>Einladungen melden (Benachrichtigung) und für jeden Tisch die Oberfläche öffnen.</summary>

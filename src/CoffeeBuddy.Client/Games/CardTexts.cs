@@ -7,7 +7,9 @@ public static class CardTexts
 {
     public const string Name = "Kaffeeklatsch";
     public const string MenuEntry = "🃏 Kaffeeklatsch …";
-    public const string MenuTip = "Karten für 2–8 Leute: Ablegespiel (wer zuerst alle Karten los ist, gewinnt) oder Blackjack gegen den Barista.";
+    public const string MenuTip = "Spiele mit Leuten aus dem Raum: Ablegespiel, Blackjack gegen den Barista, Durak oder Tic-Tac-Toe.";
+    public const string TicTacToeEntry = "⭕ Tic-Tac-Toe …";
+    public const string TicTacToeTip = "Drei in einer Reihe – zu zweit, Runde um Runde.";
     public const string LastBean = "☕ Letzte Bohne!";
 
     /// <summary>Großes Zeichen auf der Karte.</summary>
@@ -62,26 +64,46 @@ public static class CardTexts
     {
         var others = view.Seats.Where(s => !IsMe(s.UserId, me) && !IsMe(s.UserId, view.HostId)).Select(s => s.DisplayName).ToList();
         var host = NameOf(view, view.HostId);
-        var what = view.Game == CardGame.Blackjack ? "zum Blackjack" : $"zum {Name}";
-        var tail = view.Game == CardGame.Blackjack ? "eine Runde gegen den Barista?" : "eine Runde Karten?";
+        var what = view.Game switch
+        {
+            CardGame.Blackjack => "zum Blackjack",
+            CardGame.Durak => "zu einer Runde Durak",
+            CardGame.TicTacToe => "zu Tic-Tac-Toe",
+            _ => $"zum {Name}",
+        };
+        var tail = view.Game switch
+        {
+            CardGame.Blackjack => "eine Runde gegen den Barista?",
+            CardGame.TicTacToe => "drei in einer Reihe?",
+            _ => "eine Runde Karten?",
+        };
         return others.Count == 0
             ? $"{host} lädt dich {what} ein – {tail}"
             : $"{host} lädt dich {what} ein, mit {Join(others)}.";
     }
 
     /// <summary>Name des Spiels für Auswahl und Fenstertitel.</summary>
-    public static string GameName(CardGame game) => game == CardGame.Blackjack ? "Blackjack" : "Ablegespiel";
+    public static string GameName(CardGame game) => CardRules.GameName(game);
 
-    public static string GameHint(CardGame game) => game == CardGame.Blackjack
-        ? $"Jeder gegen den Barista: möglichst nah an 21, ohne drüber. Spaß-Bohnen: {BlackjackRules.StartBalance} zum Start, {BlackjackRules.Bet} Einsatz je Runde, Blackjack zahlt 3:2."
-        : "Sorte oder Wert ablegen – wer zuerst alle Karten los ist, gewinnt.";
+    public static string GameHint(CardGame game) => game switch
+    {
+        CardGame.Blackjack => $"Jeder gegen den Barista: möglichst nah an 21, ohne drüber. Spaß-Bohnen: {BlackjackRules.StartBalance} zum Start, {BlackjackRules.Bet} Einsatz je Runde, Blackjack zahlt 3:2.",
+        CardGame.Durak => $"2–{DurakRules.MaxPlayers} Leute, 36 Karten, ein Trumpf. Angreifen, schlagen oder aufnehmen – wer am Ende noch Karten hat, ist der Durak.",
+        CardGame.TicTacToe => "Zu zweit: drei in einer Reihe gewinnt. Danach gibt's Revanche, der Spielstand läuft mit.",
+        _ => "Sorte oder Wert ablegen – wer zuerst alle Karten los ist, gewinnt.",
+    };
 
     /// <summary>Wer zugesagt hat (ohne Gastgeber gezählt).</summary>
     public static int Joined(CardTableView view) => view.Seats.Count(s => s.Joined);
 
     /// <summary>Statuszeile über der Hand.</summary>
-    public static string Status(CardTableView view, string me) => view.Game == CardGame.Blackjack && view.Phase != TablePhase.Lobby
-        ? BlackjackStatus(view, me)
+    public static string Status(CardTableView view, string me) => view.Phase != TablePhase.Lobby && view.Game != CardGame.Shedding
+        ? view.Game switch
+        {
+            CardGame.Blackjack => BlackjackStatus(view, me),
+            CardGame.Durak => DurakStatus(view, me),
+            _ => TicTacToeStatus(view, me),
+        }
         : view.Phase switch
     {
         TablePhase.Lobby when IsInvite(view, me) => $"{NameOf(view, view.HostId)} hat dich eingeladen. Machst du mit?",
@@ -147,6 +169,68 @@ public static class CardTexts
         { } t => $"Barista: {t}",
     };
 
+    // ---------- Durak ----------
+
+    public static string DurakStatus(CardTableView view, string me)
+    {
+        if (view.Durak is not { } d)
+            return view.Phase == TablePhase.Finished ? "Das Spiel ist vorbei." : "";
+        if (view.Phase == TablePhase.Finished)
+            return d.LoserId is { } loser
+                ? IsMe(loser, me) ? "🃏 Du bist der Durak!" : $"🃏 {NameOf(view, loser)} ist der Durak."
+                : d.Out.Count >= 2 || view.WinnerId is null ? "Unentschieden – keiner ist der Durak." : "Das Spiel ist vorbei.";
+        if (d.Out.Any(o => IsMe(o, me))) return "🏁 Du bist raus – schau zu, wer der Durak wird.";
+        var attacker = NameOf(view, d.AttackerId);
+        var defender = NameOf(view, d.DefenderId);
+        var defending = d.DefenderId is { } def && IsMe(def, me);
+        if (d.Table.Count == 0)
+            return d.AttackerId is { } a && IsMe(a, me) ? $"Du greifst {defender} an: leg eine Karte." : $"{attacker} greift {(defending ? "dich" : defender)} an …";
+        if (d.Table.Any(p => p.Defense is null))
+            return defending ? "Schlag die offenen Karten – oder nimm auf." : $"{defender} verteidigt … du kannst passende Werte beilegen.";
+        if (defending) return "Alles geschlagen – mal sehen, ob noch etwas beigelegt wird …";
+        return d.Done.Any(x => IsMe(x, me)) ? "Du bist fertig – warte auf die anderen …" : "Alles geschlagen – leg passende Werte bei oder sag „Fertig“.";
+    }
+
+    /// <summary>Rolle unter dem Namen: „greift an“, „verteidigt“, „fertig ✓“, „🏁 raus“, „🃏 Durak!“.</summary>
+    public static string DurakRole(CardTableView view, string userId)
+    {
+        if (view.Durak is not { } d) return "";
+        if (d.LoserId is { } l && IsMe(l, userId)) return "🃏 Durak!";
+        if (d.Out.Any(o => IsMe(o, userId))) return d.Out.Count > 0 && IsMe(d.Out[0], userId) ? "🏁 als Erste(r) raus" : "🏁 raus";
+        if (d.AttackerId is { } a && IsMe(a, userId)) return "greift an";
+        if (d.DefenderId is { } x && IsMe(x, userId)) return "verteidigt";
+        if (d.Done.Any(o => IsMe(o, userId))) return "fertig ✓";
+        return "";
+    }
+
+    // ---------- Tic-Tac-Toe ----------
+
+    public static string Mark(TicTacToeView t, string? userId) =>
+        userId is null ? "" : IsMe(t.XId, userId) ? "✕" : IsMe(t.OId, userId) ? "◯" : "";
+
+    public static string TicTacToeStatus(CardTableView view, string me)
+    {
+        if (view.TicTacToe is not { } t)
+            return view.Phase == TablePhase.Finished ? "Das Spiel ist vorbei." : "";
+        if (view.Phase == TablePhase.Finished)
+            return view.WinnerId is { } w && IsMe(w, me) ? "🏆 Du gewinnst – dein Gegenüber ist gegangen." : "Das Spiel ist vorbei.";
+        if (t.RoundOver)
+            return (t.RoundWinnerId is { } rw ? IsMe(rw, me) ? "🏆 Du gewinnst die Runde!" : $"{NameOf(view, rw)} gewinnt die Runde."
+                : "Unentschieden!") + " Revanche?";
+        return MyTurn(view, me) ? $"Du bist dran ({Mark(t, me)})." : $"{NameOf(view, view.CurrentId)} ist dran ({Mark(t, view.CurrentId)}) …";
+    }
+
+    /// <summary>„Alice 2 : 1 Bob“ (Spielstand, ich zuerst).</summary>
+    public static string Score(CardTableView view, string me)
+    {
+        if (view.TicTacToe is not { } t) return "";
+        var mine = view.Seats.FirstOrDefault(s => IsMe(s.UserId, me)) ?? view.Seats.FirstOrDefault();
+        var other = view.Seats.FirstOrDefault(s => !ReferenceEquals(s, mine));
+        int Wins(TableSeat? s) => s is null ? 0 : t.Wins.FirstOrDefault(w => IsMe(w.Key, s.UserId)).Value;
+        var score = $"{mine?.DisplayName} {Wins(mine)} : {Wins(other)} {other?.DisplayName}";
+        return t.Draws > 0 ? $"{score} · {t.Draws}× unentschieden" : score;
+    }
+
     /// <summary>„0:42“</summary>
     public static string Remaining(TimeSpan left)
     {
@@ -159,9 +243,15 @@ public static class CardTexts
     {
         TablePhase.Lobby => seat.Joined ? "dabei ✓" : "wartet …",
         _ when view.Game == CardGame.Blackjack => Hand(view, seat.UserId) is { } h ? Beans(h.Balance) : "",
+        _ when view.Game == CardGame.Durak => DurakRole(view, seat.UserId) is { Length: > 0 } role ? $"{Cards(seat.Cards)} · {role}" : Cards(seat.Cards),
+        _ when view.Game == CardGame.TicTacToe => view.TicTacToe is { } t
+            ? $"{Mark(t, seat.UserId)} · {Wins(t.Wins.FirstOrDefault(w => IsMe(w.Key, seat.UserId)).Value)}".TrimStart(' ', '·')
+            : "",
         _ when seat.Called => $"{Cards(seat.Cards)} – {LastBean}",
         _ => Cards(seat.Cards),
     };
+
+    public static string Wins(int count) => count == 1 ? "1 Sieg" : $"{count} Siege";
 
     public static string Cards(int count) => count == 1 ? "1 Karte" : $"{count} Karten";
 

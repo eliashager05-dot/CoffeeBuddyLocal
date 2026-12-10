@@ -15,9 +15,10 @@ namespace CoffeeBuddy.Client.Games;
 /// Ein Kaffeeklatsch-Tisch: oben die Mitspieler (Avatar, Kartenzahl, wer dran ist), in der Mitte Stapel und Ablage,
 /// unten die eigene Hand. Lobby (Zusagen), Spiel und Ergebnis im selben Fenster; der Stand kommt vom Server über
 /// <see cref="CardTables"/>. Pixel-Optik wie die anderen Dialoge (<c>Theme/PixelTheme.xaml</c>).
-/// Beim Blackjack stehen statt Stapel und Hand die Karten des Baristas und die Hände aller in der Mitte.
+/// Beim Blackjack stehen statt Stapel und Hand die Karten des Baristas und die Hände aller in der Mitte; Durak und
+/// Tic-Tac-Toe haben ihre eigene Mitte (<c>CardTableWindow.Games.cs</c>).
 /// </summary>
-public sealed class CardTableWindow : Window
+public sealed partial class CardTableWindow : Window
 {
     private const double ContentWidth = 600;
     private static readonly Uri Theme = new("/CoffeeBuddy.Client;component/Theme/PixelTheme.xaml", UriKind.Relative);
@@ -79,7 +80,7 @@ public sealed class CardTableWindow : Window
         _me = tables.Me;
         Resources.MergedDictionaries.Add((ResourceDictionary)Application.LoadComponent(Theme));
 
-        Title = view.Game == CardGame.Blackjack ? $"Coffee Buddy – {CardTexts.Name}: Blackjack" : $"Coffee Buddy – {CardTexts.Name}";
+        Title = view.Game == CardGame.Shedding ? $"Coffee Buddy – {CardTexts.Name}" : $"Coffee Buddy – {CardTexts.Name}: {CardTexts.GameName(view.Game)}";
         SizeToContent = SizeToContent.Height;
         Width = ContentWidth + 36 + 16;
         ResizeMode = ResizeMode.CanMinimize;
@@ -121,6 +122,7 @@ public sealed class CardTableWindow : Window
         _blackjack.Children.Add(new Border { Background = Felt, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 10), HorizontalAlignment = HorizontalAlignment.Center, MinWidth = 260, Child = dealer });
         _blackjack.Children.Add(_bjHands);
         card.Children.Add(_blackjack);
+        BuildGames(card);
 
         card.Children.Add(_status);
         card.Children.Add(_log);
@@ -142,7 +144,8 @@ public sealed class CardTableWindow : Window
         _nextRound.Click += (_, _) => Run(() => _tables.BlackjackAsync(_id, BlackjackAction.NextRound));
         _leave.Click += (_, _) => Close();
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, -6) };
-        foreach (var b in new UIElement[] { _lastBean, _pass, _hit, _stand, _double, _nextRound, _start, _join, _again, _leave }) buttons.Children.Add(b);
+        foreach (var b in new UIElement[] { _lastBean, _pass, _hit, _stand, _double, _nextRound, _take, _done, _rematch, _start, _join, _again, _leave })
+            buttons.Children.Add(b);
         card.Children.Add(buttons);
 
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
@@ -153,7 +156,7 @@ public sealed class CardTableWindow : Window
         });
         head.Children.Add(new TextBlock
         {
-            Text = view.Game == CardGame.Blackjack ? $"🃏 {CardTexts.Name} · Blackjack" : $"🃏 {CardTexts.Name}", FontSize = 12, Foreground = Frozen(0xB9, 0xA9, 0xC4),
+            Text = view.Game == CardGame.Shedding ? $"🃏 {CardTexts.Name}" : $"🃏 {CardTexts.Name} · {CardTexts.GameName(view.Game)}", FontSize = 12, Foreground = Frozen(0xB9, 0xA9, 0xC4),
             Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
         });
         var root = new StackPanel { Margin = new Thickness(18, 12, 18, 6) };
@@ -234,9 +237,11 @@ public sealed class CardTableWindow : Window
 
         RenderSeats(v);
         var blackjack = v.Game == CardGame.Blackjack;
-        Show(_middle, !blackjack);
-        Show(_hand, !blackjack);
+        Show(_middle, v.Game == CardGame.Shedding);
+        Show(_hand, v.Game == CardGame.Shedding);
         RenderBlackjack(v, myTurn);
+        RenderDurak(v, myTurn);
+        RenderTicTacToe(v, myTurn);
 
         _pile.Visibility = _pileCount.Visibility = v.Phase == TablePhase.Lobby ? Visibility.Collapsed : Visibility.Visible;
         _pileCount.Text = $"{v.DrawPile} im Stapel";
@@ -302,8 +307,18 @@ public sealed class CardTableWindow : Window
             if (result != 0) _sound?.Play(result > 0 ? Jingle.Happy : Jingle.Sad);
             return;
         }
+        if (v.TicTacToe is { RoundOver: true } t && previous.TicTacToe is not { RoundOver: true })
+        {
+            if (t.RoundWinnerId is { } rw) _sound?.Play(CardTexts.IsMe(rw, _me) ? Jingle.Happy : Jingle.Sad);
+            return;
+        }
         if (v.Phase == TablePhase.Finished && previous.Phase != TablePhase.Finished)
-            _sound?.Play(v.WinnerId is { } w && CardTexts.IsMe(w, _me) ? Jingle.Happy : Jingle.Sad);
+        {
+            var won = v.Durak is { } d
+                ? d.LoserId is not { } loser || !CardTexts.IsMe(loser, _me)   // beim Durak gewinnt, wer nicht der Durak ist
+                : v.WinnerId is { } w && CardTexts.IsMe(w, _me);
+            _sound?.Play(won ? Jingle.Happy : Jingle.Sad);
+        }
         else if (CardTexts.MyTurn(v, _me) && !CardTexts.MyTurn(previous, _me))
             _sound?.Play(Jingle.Ping);
     }
@@ -618,8 +633,11 @@ public sealed class CardTableWindow : Window
             _frame.BorderBrush = onTurn ? Turn : Brushes.Transparent;
             _frame.Opacity = v.Phase == TablePhase.Lobby && !seat.Joined ? 0.55 : 1;
             Show(Catch, !closed && v.Phase == TablePhase.Playing && seat.Catchable && !isMe);
-            var result = v.Blackjack is { RoundOver: true } ? CardTexts.Hand(v, seat.UserId)?.Result : null;
-            var anim = v.Phase == TablePhase.Finished && v.WinnerId is { } w
+            var result = v.Blackjack is { RoundOver: true } ? CardTexts.Hand(v, seat.UserId)?.Result
+                : v.TicTacToe is { RoundOver: true, RoundWinnerId: { } rw } ? (CardTexts.IsMe(rw, seat.UserId) ? 1 : -1)
+                : v.Durak is { LoserId: { } loser } ? (CardTexts.IsMe(loser, seat.UserId) ? -1 : 1)
+                : null;
+            var anim = v.Durak is null && v.Phase == TablePhase.Finished && v.WinnerId is { } w
                 ? (CardTexts.IsMe(w, seat.UserId) ? "dance" : "sad")
                 : result > 0 ? "happy"
                 : result < 0 ? "sad"

@@ -300,6 +300,45 @@ public class BuddyHubTests(HubFactory factory) : IClassFixture<HubFactory>
         }
     }
 
+    [Fact]
+    public async Task Durak_OverTheWire_MoveRecordArrives()
+    {
+        await using var alice = Connect();
+        await using var bob = Connect();
+        var bobViews = new List<CardTableView>();
+        bob.On<CardTableView>(nameof(IBuddyClient.CardTableChanged), v => { lock (bobViews) bobViews.Add(v); });
+        await alice.StartAsync();
+        await bob.StartAsync();
+        await alice.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("alice-d", "Alice"));
+        await bob.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("bob-d", "Bob"));
+
+        var opened = await alice.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenGameTable), new[] { "bob-d" }, CardGame.Durak);
+        Assert.Equal(CardGame.Durak, opened.Game);
+        await bob.InvokeAsync(nameof(IBuddyHub.AnswerCardTable), opened.TableId, true);
+        await alice.InvokeAsync(nameof(IBuddyHub.StartCardTable), opened.TableId);
+        await Until(() => Latest().Durak is not null);
+        var view = Latest();
+        Assert.Equal(6, view.Durak!.Hand.Count);
+
+        if (view.Durak.AttackerId == "bob-d")
+        {
+            await bob.InvokeAsync(nameof(IBuddyHub.DurakMove), opened.TableId, new DurakMove(DurakAction.Attack, view.Durak.Hand[0].Id));
+            await Until(() => Latest().Durak!.Table.Count == 1);
+            Assert.Equal(view.Durak.Hand[0], Latest().Durak!.Table[0].Attack);
+        }
+        else
+        {
+            var ex = await Assert.ThrowsAsync<HubException>(() =>
+                bob.InvokeAsync(nameof(IBuddyHub.DurakMove), opened.TableId, new DurakMove(DurakAction.Attack, view.Durak.Hand[0].Id)));
+            Assert.Contains("Du verteidigst", ex.Message);   // zu zweit verteidigt, wer nicht angreift
+        }
+
+        CardTableView Latest()
+        {
+            lock (bobViews) return bobViews.Count == 0 ? opened : bobViews[^1];
+        }
+    }
+
     private static async Task Until(Func<bool> condition)
     {
         for (var i = 0; i < 200 && !condition(); i++) await Task.Delay(25);

@@ -1,7 +1,7 @@
 namespace CoffeeBuddy.Shared;
 
 /// <summary>Was am Kaffeeklatsch-Tisch gespielt wird.</summary>
-public enum CardGame { Shedding, Blackjack }
+public enum CardGame { Shedding, Blackjack, Durak, TicTacToe }
 
 /// <summary>Kaffeeklatsch: die vier Sorten (Farben) der Karten.</summary>
 public enum BeanSort { Espresso, Cappuccino, Matcha, Chai }
@@ -62,11 +62,34 @@ public record CardTableView(
 
     /// <summary>Beim Blackjack: Barista, Hände und Bohnen (sonst null).</summary>
     public BlackjackView? Blackjack { get; init; }
+
+    /// <summary>Beim Durak: Trumpf, Tisch, Rollen und meine Hand (sonst null).</summary>
+    public DurakView? Durak { get; init; }
+
+    /// <summary>Bei Tic-Tac-Toe: Spielfeld und Spielstand (sonst null).</summary>
+    public TicTacToeView? TicTacToe { get; init; }
 }
 
 /// <summary>Regeln des Kaffeeklatschs (ein Ablegespiel für 2–8 Leute).</summary>
 public static class CardRules
 {
+    /// <summary>„Ablegespiel“, „Blackjack“, „Durak“, „Tic-Tac-Toe“</summary>
+    public static string GameName(CardGame game) => game switch
+    {
+        CardGame.Blackjack => "Blackjack",
+        CardGame.Durak => "Durak",
+        CardGame.TicTacToe => "Tic-Tac-Toe",
+        _ => "Ablegespiel",
+    };
+
+    /// <summary>Höchstens so viele Leute (mit Gastgeber) je Spiel.</summary>
+    public static int MaxPlayersFor(CardGame game) => game switch
+    {
+        CardGame.Durak => DurakRules.MaxPlayers,
+        CardGame.TicTacToe => 2,
+        _ => MaxPlayers,
+    };
+
     public const int MinPlayers = 2, MaxPlayers = 8, HandSize = 7;
     /// <summary>Strafkarten, wenn man beim Rufen „Letzte Bohne!“ vergessen hat und erwischt wird.</summary>
     public const int CatchPenalty = 2;
@@ -222,4 +245,93 @@ public static class BlackjackRules
 
     /// <summary>„♥7“, „♠A“</summary>
     public static string Name(FrenchCard card) => card.Hidden ? "🂠" : SuitSymbol(card.Suit) + RankName(card.Rank);
+}
+
+// ---------- Durak ----------
+
+/// <summary>Angreifen bzw. Beilegen, Schlagen, Aufnehmen, „Fertig“ (nichts mehr beilegen).</summary>
+public enum DurakAction { Attack, Defend, Take, Done }
+
+/// <param name="CardId">Die gespielte Karte (Angreifen, Schlagen).</param>
+/// <param name="Target">Beim Schlagen: Index des Angriffs auf dem Tisch.</param>
+public record DurakMove(DurakAction Action, int CardId = -1, int Target = -1);
+
+/// <summary>Ein Angriff auf dem Tisch und die Karte, die ihn schlägt (null = noch offen).</summary>
+public record DurakPair(FrenchCard Attack, FrenchCard? Defense);
+
+/// <summary>Durak aus Sicht eines Spielers.</summary>
+/// <param name="TrumpCard">Unterste Karte des Talons (offen, wird zuletzt gezogen); null, wenn schon gezogen.</param>
+/// <param name="Talon">Karten im Talon.</param>
+/// <param name="Done">Wer in diesem Angriff nichts mehr beilegen will.</param>
+/// <param name="Out">Wer keine Karten mehr hat, in der Reihenfolge des Rausgehens.</param>
+/// <param name="LoserId">Der Durak, wenn das Spiel vorbei ist (null bei Unentschieden oder Abbruch).</param>
+/// <param name="Limit">Höchstens so viele Angriffe in diesem Durchgang.</param>
+public record DurakView(Suit Trump, FrenchCard? TrumpCard, int Talon, IReadOnlyList<DurakPair> Table, string? AttackerId,
+    string? DefenderId, IReadOnlyList<FrenchCard> Hand, IReadOnlyList<string> Done, IReadOnlyList<string> Out, string? LoserId, int Limit);
+
+/// <summary>
+/// Durak („der Dumme“) für 2–6 Leute mit 36 Karten (6 bis Ass). Wer angreift, legt eine Karte; alle anderen außer dem
+/// Verteidiger dürfen Karten mit einem Wert beilegen, der schon auf dem Tisch liegt. Der Verteidiger schlägt jede Karte
+/// mit einer höheren derselben Farbe oder mit Trumpf – oder nimmt alles auf. Wer am Ende noch Karten hat, ist der Durak.
+/// </summary>
+public static class DurakRules
+{
+    public const int MinPlayers = 2, MaxPlayers = 6, HandSize = 6;
+
+    /// <summary>Zeit zum Beilegen, wenn alles geschlagen ist.</summary>
+    public static readonly TimeSpan ThrowInTime = TimeSpan.FromSeconds(20);
+
+    /// <summary>Ass ist die höchste Karte.</summary>
+    public static int Strength(int rank) => rank == 1 ? 14 : rank;
+
+    /// <summary>6, 7, 8, 9, 10, Bube, Dame, König, Ass in jeder Farbe.</summary>
+    public static IReadOnlyList<FrenchCard> NewDeck()
+    {
+        var cards = new List<FrenchCard>();
+        foreach (var suit in Enum.GetValues<Suit>())
+            foreach (var rank in new[] { 6, 7, 8, 9, 10, 11, 12, 13, 1 })
+                cards.Add(new FrenchCard(cards.Count, suit, rank));
+        return cards;
+    }
+
+    public static bool CanBeat(FrenchCard attack, FrenchCard defense, Suit trump) =>
+        defense.Suit == attack.Suit ? Strength(defense.Rank) > Strength(attack.Rank) : defense.Suit == trump;
+
+    /// <summary>Beilegen geht nur mit einem Wert, der schon auf dem Tisch liegt.</summary>
+    public static bool Matches(FrenchCard card, IEnumerable<DurakPair> table) =>
+        table.Any(p => p.Attack.Rank == card.Rank || p.Defense?.Rank == card.Rank);
+
+    /// <summary>Hand sortiert: erst nach Farbe und Wert, Trümpfe zuletzt.</summary>
+    public static IReadOnlyList<FrenchCard> Sort(IEnumerable<FrenchCard> hand, Suit trump) =>
+        hand.OrderBy(c => c.Suit == trump).ThenBy(c => c.Suit).ThenBy(c => Strength(c.Rank)).ToList();
+}
+
+// ---------- Tic-Tac-Toe ----------
+
+/// <summary>Tic-Tac-Toe-Serie zu zweit; X fängt an, und in jeder Runde fängt der andere an.</summary>
+/// <param name="Cells">9 Felder zeilenweise: UserId oder null.</param>
+/// <param name="Line">Die drei Felder der Gewinnreihe, wenn die Runde gewonnen ist.</param>
+/// <param name="RoundWinnerId">Wer die Runde gewonnen hat (null bei Unentschieden oder laufend).</param>
+/// <param name="Wins">Gewonnene Runden je UserId.</param>
+public record TicTacToeView(IReadOnlyList<string?> Cells, string XId, string OId, IReadOnlyList<int>? Line, int Round, bool RoundOver,
+    string? RoundWinnerId, IReadOnlyDictionary<string, int> Wins, int Draws);
+
+public static class TicTacToeRules
+{
+    /// <summary>Zug-Wert für „Revanche“ (statt eines Felds).</summary>
+    public const int Rematch = -1;
+
+    /// <summary>Pause nach einer Runde, dann geht die nächste von selbst los.</summary>
+    public static readonly TimeSpan RoundBreak = TimeSpan.FromSeconds(15);
+
+    public static readonly IReadOnlyList<int[]> Lines =
+    [
+        [0, 1, 2], [3, 4, 5], [6, 7, 8],
+        [0, 3, 6], [1, 4, 7], [2, 5, 8],
+        [0, 4, 8], [2, 4, 6],
+    ];
+
+    /// <summary>Die erste volle Reihe eines Spielers oder null.</summary>
+    public static int[]? WinningLine(IReadOnlyList<string?> cells) =>
+        Lines.FirstOrDefault(l => cells[l[0]] is { } a && a == cells[l[1]] && a == cells[l[2]]);
 }

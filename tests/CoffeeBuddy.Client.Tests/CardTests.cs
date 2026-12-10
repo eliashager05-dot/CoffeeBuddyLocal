@@ -118,6 +118,74 @@ public sealed class CardTextsTests
         Assert.Equal("Blackjack", CardTexts.GameName(CardGame.Blackjack));
         Assert.Contains("3:2", CardTexts.GameHint(CardGame.Blackjack));
     }
+
+    private static CardTableView Durak(DurakView d, TablePhase phase = TablePhase.Playing) =>
+        Tables.View(Id, "alice", phase, [Tables.Seat("alice", cards: 3), Tables.Seat("bob", cards: 4), Tables.Seat("carol", cards: 0)],
+            current: d.AttackerId) with { Game = CardGame.Durak, Durak = d };
+
+    private static DurakView DurakState(IReadOnlyList<DurakPair> table, string attacker = "alice", string defender = "bob",
+        IReadOnlyList<string>? done = null, IReadOnlyList<string>? outs = null, string? loser = null) =>
+        new(Suit.Spades, new FrenchCard(1, Suit.Spades, 6), 10, table, attacker, defender, [], done ?? [], outs ?? [], loser, 6);
+
+    [Fact]
+    public void Durak_Texts()
+    {
+        var seven = new FrenchCard(2, Suit.Hearts, 7);
+        var nine = new FrenchCard(3, Suit.Hearts, 9);
+
+        var start = Durak(DurakState([]));
+        Assert.Equal("Du greifst Bob an: leg eine Karte.", CardTexts.Status(start, "alice"));
+        Assert.Equal("Alice greift dich an …", CardTexts.Status(start, "bob"));
+        Assert.Equal("Alice greift Bob an …", CardTexts.Status(start, "carol"));
+        Assert.Equal("3 Karten · greift an", CardTexts.SeatInfo(start, start.Seats[0]));
+        Assert.Equal("4 Karten · verteidigt", CardTexts.SeatInfo(start, start.Seats[1]));
+
+        var open = Durak(DurakState([new DurakPair(seven, null)]));
+        Assert.Equal("Schlag die offenen Karten – oder nimm auf.", CardTexts.Status(open, "bob"));
+        Assert.Equal("Bob verteidigt … du kannst passende Werte beilegen.", CardTexts.Status(open, "alice"));
+
+        var beaten = Durak(DurakState([new DurakPair(seven, nine)], done: ["carol"]));
+        Assert.Equal("Alles geschlagen – leg passende Werte bei oder sag „Fertig“.", CardTexts.Status(beaten, "alice"));
+        Assert.Equal("Du bist fertig – warte auf die anderen …", CardTexts.Status(beaten, "carol"));
+
+        var outView = Durak(DurakState([], outs: ["carol"]));
+        Assert.Equal("🏁 Du bist raus – schau zu, wer der Durak wird.", CardTexts.Status(outView, "carol"));
+        Assert.Equal("0 Karten · 🏁 als Erste(r) raus", CardTexts.SeatInfo(outView, outView.Seats[2]));
+
+        var over = Durak(DurakState([], outs: ["carol", "alice"], loser: "bob"), TablePhase.Finished);
+        Assert.Equal("🃏 Du bist der Durak!", CardTexts.Status(over, "bob"));
+        Assert.Equal("🃏 Bob ist der Durak.", CardTexts.Status(over, "alice"));
+        Assert.Equal("4 Karten · 🃏 Durak!", CardTexts.SeatInfo(over, over.Seats[1]));
+
+        var lobby = Tables.View(Id, "alice", TablePhase.Lobby, [Tables.Seat("alice"), Tables.Seat("bob", false)]) with { Game = CardGame.Durak };
+        Assert.Equal("Alice lädt dich zu einer Runde Durak ein – eine Runde Karten?", CardTexts.Invite(lobby, "bob"));
+    }
+
+    [Fact]
+    public void TicTacToe_Texts()
+    {
+        var cells = new string?[9];
+        cells[4] = "alice";
+        var t = new TicTacToeView(cells, "alice", "bob", null, 2, false, null, new Dictionary<string, int> { ["alice"] = 1, ["bob"] = 0 }, 1);
+        var view = Tables.View(Id, "alice", TablePhase.Playing, [Tables.Seat("alice", cards: 0), Tables.Seat("bob", cards: 0)], current: "bob")
+            with { Game = CardGame.TicTacToe, TicTacToe = t };
+
+        Assert.Equal("Du bist dran (◯).", CardTexts.Status(view, "bob"));
+        Assert.Equal("Bob ist dran (◯) …", CardTexts.Status(view, "alice"));
+        Assert.Equal("Alice 1 : 0 Bob · 1× unentschieden", CardTexts.Score(view, "alice"));
+        Assert.Equal("Bob 0 : 1 Alice · 1× unentschieden", CardTexts.Score(view, "bob"));
+        Assert.Equal("✕ · 1 Sieg", CardTexts.SeatInfo(view, view.Seats[0]));
+        Assert.Equal("◯ · 0 Siege", CardTexts.SeatInfo(view, view.Seats[1]));
+
+        var won = view with { CurrentId = null, TicTacToe = t with { RoundOver = true, RoundWinnerId = "alice", Line = [0, 4, 8] } };
+        Assert.Equal("🏆 Du gewinnst die Runde! Revanche?", CardTexts.Status(won, "alice"));
+        Assert.Equal("Alice gewinnt die Runde. Revanche?", CardTexts.Status(won, "bob"));
+        Assert.Equal("Unentschieden! Revanche?", CardTexts.Status(view with { TicTacToe = t with { RoundOver = true } }, "bob"));
+
+        var lobby = Tables.View(Id, "alice", TablePhase.Lobby, [Tables.Seat("alice"), Tables.Seat("bob", false)]) with { Game = CardGame.TicTacToe };
+        Assert.Equal("Alice lädt dich zu Tic-Tac-Toe ein – drei in einer Reihe?", CardTexts.Invite(lobby, "bob"));
+        Assert.Equal("Tic-Tac-Toe", CardTexts.GameName(CardGame.TicTacToe));
+    }
 }
 
 public sealed class CardTablesTests : IDisposable
@@ -238,6 +306,33 @@ public sealed class CardTablesTests : IDisposable
     }
 
     [Fact]
+    public async Task DurakAndTicTacToe_MovesGoToTheServer()
+    {
+        var card = new FrenchCard(7, Suit.Hearts, 9);
+        await _tables.DurakAttackAsync(_id, card);
+        await _tables.DurakDefendAsync(_id, card, 2);
+        await _tables.DurakTakeAsync(_id);
+        await _tables.DurakDoneAsync(_id);
+        await _tables.TicTacToeAsync(_id, 4);
+        await _tables.RematchAsync(_id);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _tables.TicTacToeAsync(_id, 9));
+        Assert.Equal([
+            $"DurakMove {_id} Attack 7 -1", $"DurakMove {_id} Defend 7 2", $"DurakMove {_id} Take -1 -1", $"DurakMove {_id} Done -1 -1",
+            $"TicTacToeMove {_id} 4", $"TicTacToeMove {_id} -1",
+        ], _f.Connection.Calls.Where(c => !c.StartsWith("Get")));
+    }
+
+    [Fact]
+    public async Task Open_PlayerLimitsPerGame()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _tables.OpenAsync(["bob", "lisa"], CardGame.TicTacToe));
+        Assert.Contains("zu zweit", ex.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _tables.OpenAsync(["a", "b", "c", "d", "e", "f"], CardGame.Durak));
+        await _tables.OpenAsync(["bob"], CardGame.TicTacToe);
+        Assert.Contains("OpenCardTable bob TicTacToe", _f.Connection.Calls);
+    }
+
+    [Fact]
     public async Task OldServer_ErrorIsThrown()
     {
         _f.Connection.CardFailure = new InvalidOperationException("Dieser Server kann noch kein Kaffeeklatsch");
@@ -272,5 +367,11 @@ public sealed class CardTablesTests : IDisposable
 internal sealed class FakeInviteDialog : ICardInviteDialog
 {
     public List<IReadOnlyCollection<string>> Shown { get; } = [];
-    public void Show(IReadOnlyCollection<string> preselected) => Shown.Add(preselected);
+    public void Show(IReadOnlyCollection<string> preselected, CardGame game = CardGame.Shedding)
+    {
+        Shown.Add(preselected);
+        Games.Add(game);
+    }
+
+    public List<CardGame> Games { get; } = [];
 }
