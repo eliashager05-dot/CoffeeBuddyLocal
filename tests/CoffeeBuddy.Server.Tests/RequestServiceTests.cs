@@ -44,6 +44,8 @@ public sealed class FakeNotifier : IRequestNotifier
         public Task ReceiveRpsResult(RpsResult result) => Add(nameof(ReceiveRpsResult), result);
         public Task ReceiveMogChallenge(MogChallenge challenge) => Add(nameof(ReceiveMogChallenge), challenge);
         public Task ReceiveMogResult(MogResult result) => Add(nameof(ReceiveMogResult), result);
+        public Task CardTableChanged(CardTableView view) => Add(nameof(CardTableChanged), view);
+        public Task CardTableClosed(Guid tableId, string reason) => Add(nameof(CardTableClosed), tableId, reason);
     }
 }
 

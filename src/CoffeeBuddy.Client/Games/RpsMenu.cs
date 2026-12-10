@@ -87,6 +87,10 @@ public static class GamesServiceCollectionExtensions
         services.TryAddSingleton<IMogPresenter, TrayMogPresenter>();
         services.AddSingleton<IMogArena, MogArenaPresenter>();
         services.AddSingleton<MogNotifications>();
+        services.AddSingleton<CardTables>();
+        services.TryAddSingleton<ICardTableUi, CardTableWindows>();
+        services.TryAddSingleton<ICardInviteDialog, CardInviteDialog>();
+        services.AddSingleton<CardNotifications>();
         services.AddSingleton<ITrayMenuContributor, RpsMenu>();
         return services;
     }
@@ -96,5 +100,6 @@ public static class GamesServiceCollectionExtensions
     {
         services.GetRequiredService<RpsNotifications>();
         services.GetRequiredService<MogNotifications>();
+        services.GetRequiredService<CardNotifications>();
     }
 }

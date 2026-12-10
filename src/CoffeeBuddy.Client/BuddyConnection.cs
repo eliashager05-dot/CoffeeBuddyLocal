@@ -89,6 +89,8 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         hub.On<RpsResult>(nameof(IBuddyClient.ReceiveRpsResult), r => RpsResultReceived?.Invoke(r));
         hub.On<MogChallenge>(nameof(IBuddyClient.ReceiveMogChallenge), c => MogChallengeReceived?.Invoke(c));
         hub.On<MogResult>(nameof(IBuddyClient.ReceiveMogResult), r => MogResultReceived?.Invoke(r));
+        hub.On<CardTableView>(nameof(IBuddyClient.CardTableChanged), v => CardTableChanged?.Invoke(v));
+        hub.On<Guid, string>(nameof(IBuddyClient.CardTableClosed), (id, reason) => CardTableClosed?.Invoke(id, reason));
 
         hub.Reconnecting += _ => { SetStatus(ConnectionStatus.Connecting); return Task.CompletedTask; };
         hub.Reconnected += async _ => await JoinAsync();
@@ -140,6 +142,8 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     public event Action<RpsResult>? RpsResultReceived;
     public event Action<MogChallenge>? MogChallengeReceived;
     public event Action<MogResult>? MogResultReceived;
+    public event Action<CardTableView>? CardTableChanged;
+    public event Action<Guid, string>? CardTableClosed;
 
     /// <summary>Direkter Zugriff auf Hub-Methoden für Features (z. B. <c>InvokeAsync&lt;string&gt;("Ping")</c>).</summary>
     public HubConnection Hub => _hub ?? throw new InvalidOperationException("Nicht verbunden");
@@ -235,7 +239,34 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
             throw new InvalidOperationException($"Das Foto ist zu groß für diesen Server (höchstens {limit / 1024} KB).");
     }
 
-    private const string RpsGameName = "Schere, Stein, Papier", MogGameName = "Mogg-Battle", MogPhotoGameName = "Mogg-Battle mit Foto";
+    public Task<CardTableView> OpenCardTableAsync(string[] invited) =>
+        WithGames(CardGameName, () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTable), invited));
+
+    public Task AnswerCardTableAsync(Guid tableId, bool join) =>
+        WithGames(CardGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.AnswerCardTable), tableId, join));
+
+    public Task StartCardTableAsync(Guid tableId) =>
+        WithGames(CardGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.StartCardTable), tableId));
+
+    public Task PlayCardAsync(Guid tableId, int cardId, BeanSort? wish, bool lastBean) =>
+        WithGames(CardGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.PlayCard), tableId, cardId, wish, lastBean));
+
+    public Task DrawCardAsync(Guid tableId) =>
+        WithGames(CardGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.DrawCard), tableId));
+
+    public Task PassTurnAsync(Guid tableId) =>
+        WithGames(CardGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.PassTurn), tableId));
+
+    public Task CatchLastBeanAsync(Guid tableId, string userId) =>
+        WithGames(CardGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.CatchLastBean), tableId, userId));
+
+    public Task LeaveCardTableAsync(Guid tableId) =>
+        WithGames(CardGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.LeaveCardTable), tableId));
+
+    private const string RpsGameName = "Schere, Stein, Papier", MogGameName = "Mogg-Battle", MogPhotoGameName = "Mogg-Battle mit Foto",
+        CardGameName = "Kaffeeklatsch";
+
+    private Task WithGames(string game, Func<Task> call) => WithGames(game, async () => { await call(); return true; });
 
     /// <summary>Ein älterer Server kennt die Spiel-Methoden nicht: dann eine verständliche Meldung statt der von SignalR.</summary>
     /// <remarks>

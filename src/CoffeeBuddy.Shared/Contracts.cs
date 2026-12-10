@@ -379,6 +379,25 @@ public interface IBuddyHub
     Task<MogChallenge> ChallengeMogWithImage(string target, string text, byte[] image);
     /// <summary>Mogg-Battle mit Foto statt Avatar annehmen (<see cref="Images"/>).</summary>
     Task<MogResult> AnswerMogWithImage(Guid challengeId, byte[] image);
+
+    /// <summary>
+    /// Kaffeeklatsch: Tisch eröffnen und Buddies einladen (wer nicht erreichbar ist oder schon an einem Tisch sitzt,
+    /// bleibt weg; wirft, wenn niemand erreichbar ist). Liefert die eigene Ansicht.
+    /// </summary>
+    Task<CardTableView> OpenCardTable(string[] invited);
+    /// <summary>Einladung annehmen (mitspielen) oder ablehnen.</summary>
+    Task AnswerCardTable(Guid tableId, bool join);
+    /// <summary>Nur der Gastgeber, sobald mindestens <see cref="CardRules.MinPlayers"/> dabei sind.</summary>
+    Task StartCardTable(Guid tableId);
+    /// <param name="wish">Bei Wunschkarten die gewünschte Sorte.</param>
+    /// <param name="lastBean">„Letzte Bohne!“ gerufen (Pflicht, wenn danach nur noch eine Karte übrig ist).</param>
+    Task PlayCard(Guid tableId, int cardId, BeanSort? wish, bool lastBean);
+    /// <summary>Eine Karte ziehen (einmal je Zug); danach ausspielen oder <see cref="PassTurn"/>.</summary>
+    Task DrawCard(Guid tableId);
+    Task PassTurn(Guid tableId);
+    /// <summary>Jemanden erwischen, der „Letzte Bohne!“ vergessen hat: er zieht <see cref="CardRules.CatchPenalty"/> Karten.</summary>
+    Task CatchLastBean(Guid tableId, string userId);
+    Task LeaveCardTable(Guid tableId);
 }
 
 public interface IBuddyClient
@@ -397,4 +416,8 @@ public interface IBuddyClient
     Task ReceiveMogChallenge(MogChallenge challenge);
     /// <summary>An den Herausforderer: gespielt, gekniffen oder abgelaufen.</summary>
     Task ReceiveMogResult(MogResult result);
+    /// <summary>Kaffeeklatsch: Einladung oder neuer Stand eines Tisches, an dem ich sitze.</summary>
+    Task CardTableChanged(CardTableView view);
+    /// <summary>Der Tisch ist für mich zu (abgesagt, ohne mich gestartet, verschlafen …).</summary>
+    Task CardTableClosed(Guid tableId, string reason);
 }

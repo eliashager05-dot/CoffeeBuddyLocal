@@ -54,6 +54,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     private readonly Dictionary<Guid, DateTimeOffset> _seenMessages = new();
     /// <summary>Herausforderung (Schere, Stein, Papier oder Mogg-Battle) → Raum, aus dem sie kam (dorthin geht die Antwort).</summary>
     private readonly Dictionary<Guid, (Member Member, DateTimeOffset At)> _games = new();
+    /// <summary>Kaffeeklatsch-Tisch → Raum, über den er läuft (der erste, der von ihm erzählt hat).</summary>
+    private readonly Dictionary<Guid, Member> _tables = new();
     private volatile Profile _me;
     private PresenceState? _presence;
     private ConnectionStatus _status = ConnectionStatus.Disconnected;
@@ -105,6 +107,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     public event Action<RpsResult>? RpsResultReceived;
     public event Action<MogChallenge>? MogChallengeReceived;
     public event Action<MogResult>? MogResultReceived;
+    public event Action<CardTableView>? CardTableChanged;
+    public event Action<Guid, string>? CardTableClosed;
 
     /// <summary>Ein Raum wurde betreten, verlassen oder hat seinen Zustand geändert.</summary>
     public event Action? RoomsChanged;
@@ -152,6 +156,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
                     _incoming.Remove(id);
                 foreach (var id in _games.Where(e => removed.Contains(e.Value.Member)).Select(e => e.Key).ToList())
                     _games.Remove(id);
+                foreach (var id in _tables.Where(e => removed.Contains(e.Value)).Select(e => e.Key).ToList())
+                    _tables.Remove(id);
                 started = _started;
             }
 
@@ -235,6 +241,13 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
         connection.RpsResultReceived += r => { if (IsMember(m) && FirstTime(r.ChallengeId)) RpsResultReceived?.Invoke(r); };
         connection.MogChallengeReceived += c => { if (FirstChallenge(m, c.Id)) MogChallengeReceived?.Invoke(c); };
         connection.MogResultReceived += r => { if (IsMember(m) && FirstTime(r.ChallengeId)) MogResultReceived?.Invoke(r); };
+        connection.CardTableChanged += v => { if (ClaimTable(m, v.TableId)) CardTableChanged?.Invoke(v); };
+        connection.CardTableClosed += (id, reason) =>
+        {
+            if (!ClaimTable(m, id)) return;
+            lock (_lock) _tables.Remove(id);
+            CardTableClosed?.Invoke(id, reason);
+        };
         return m;
     }
 
@@ -246,6 +259,28 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     {
         if (!IsMember(m)) return false;
         lock (_lock) return _games.TryAdd(challengeId, (m, DateTimeOffset.UtcNow));
+    }
+
+    /// <summary>
+    /// Tisch gehört zum Raum, der zuerst von ihm erzählt; derselbe Server-Raum über eine zweite Verbindung wird überhört.
+    /// </summary>
+    private bool ClaimTable(Member m, Guid tableId)
+    {
+        if (!IsMember(m)) return false;
+        lock (_lock)
+        {
+            if (_tables.TryGetValue(tableId, out var owner)) return owner == m;
+            _tables[tableId] = m;
+            return true;
+        }
+    }
+
+    /// <summary>Verbindung, über die ein Tisch läuft; unbekannt = der erste Raum.</summary>
+    private BuddyConnection TableRoom(Guid tableId)
+    {
+        lock (_lock)
+            if (_tables.TryGetValue(tableId, out var m) && _members.Contains(m)) return m.Connection;
+        return First();
     }
 
     /// <summary>Jede Nachricht (bzw. jedes Spielergebnis) nur einmal weiterreichen (siehe <see cref="_seenMessages"/>).</summary>
@@ -593,6 +628,35 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     /// <summary>In den Raum, aus dem die Herausforderung kam.</summary>
     public Task<MogResult> AnswerMogWithImageAsync(Guid challengeId, byte[] image) =>
         RoomOf(challengeId).AnswerMogWithImageAsync(challengeId, image);
+
+    /// <summary>
+    /// Kaffeeklatsch: ein Tisch steht in einem Raum – im ersten, in dem alle Eingeladenen online sind. Gibt es keinen,
+    /// wirft es verständlich. Mit nur einem Raum entscheidet der Server, wer dabei sein kann.
+    /// </summary>
+    public async Task<CardTableView> OpenCardTableAsync(string[] invited)
+    {
+        Member member;
+        lock (_lock)
+        {
+            var connected = _members.Where(m => m.Connection.Status == ConnectionStatus.Connected).ToList();
+            member = connected.Count <= 1
+                ? connected.FirstOrDefault() ?? _members.FirstOrDefault() ?? throw new InvalidOperationException("In keinem Raum")
+                : connected.FirstOrDefault(m => invited.All(id => m.Buddies.Any(b => b.Online && SameUser(b.UserId, id))))
+                  ?? throw new InvalidOperationException("Ein Kaffeeklatsch geht nur mit Leuten, die im selben Raum online sind.");
+        }
+        var view = await member.Connection.OpenCardTableAsync(invited);
+        lock (_lock) _tables.TryAdd(view.TableId, member);
+        return view;
+    }
+
+    public Task AnswerCardTableAsync(Guid tableId, bool join) => TableRoom(tableId).AnswerCardTableAsync(tableId, join);
+    public Task StartCardTableAsync(Guid tableId) => TableRoom(tableId).StartCardTableAsync(tableId);
+    public Task PlayCardAsync(Guid tableId, int cardId, BeanSort? wish, bool lastBean) =>
+        TableRoom(tableId).PlayCardAsync(tableId, cardId, wish, lastBean);
+    public Task DrawCardAsync(Guid tableId) => TableRoom(tableId).DrawCardAsync(tableId);
+    public Task PassTurnAsync(Guid tableId) => TableRoom(tableId).PassTurnAsync(tableId);
+    public Task CatchLastBeanAsync(Guid tableId, string userId) => TableRoom(tableId).CatchLastBeanAsync(tableId, userId);
+    public Task LeaveCardTableAsync(Guid tableId) => TableRoom(tableId).LeaveCardTableAsync(tableId);
 
     /// <summary>Verbindung des Raums, aus dem eine Herausforderung kam (und vergessen); unbekannt = der erste Raum.</summary>
     private BuddyConnection RoomOf(Guid challengeId)

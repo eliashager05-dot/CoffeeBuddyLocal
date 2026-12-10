@@ -407,6 +407,23 @@ public sealed class MogBuddyMenuTests : IDisposable
         mog.Child("🧍 Mit Avatar").Click!();
         Assert.Contains("ChallengeMog bob ", _f.Connection.Calls);
     }
+
+    [Fact]
+    public void BuddyMenu_Kaffeeklatsch_ForTheGroup_OrWithThisBuddy()
+    {
+        var dialog = new FakeInviteDialog();
+        var menu = new Tray.OnlineBuddiesMenu(_f.Connection, _f.Directory, _f.Types, _f.Outgoing, _f.Mutes, _f.Actions,
+            new Messages.MessageComposer(_f.Connection, _f.Directory, new Messages.MessageSender(_f.Connection, _f.Directory, _f.Notifier)),
+            cards: dialog);
+
+        var nodes = menu.CreateNodes();
+        Assert.Equal("🃏 Kaffeeklatsch …", nodes[1].Header);
+        nodes[1].Click!();
+        nodes.First(n => n.Header == "Bob").Child("🃏 Kaffeeklatsch …").Click!();
+
+        Assert.Empty(dialog.Shown[0]);
+        Assert.Equal(["bob"], dialog.Shown[1]);
+    }
 }
 
 /// <summary>Statt Datei-Dialog: liefert <see cref="Photo"/> (null = abgebrochen) oder wirft <see cref="Failure"/>.</summary>

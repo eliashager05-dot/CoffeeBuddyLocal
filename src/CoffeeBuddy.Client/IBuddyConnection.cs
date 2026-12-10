@@ -28,6 +28,10 @@ public interface IBuddyConnection
     event Action<MogChallenge>? MogChallengeReceived;
     /// <summary>Ausgang einer eigenen Mogg-Herausforderung (gespielt, gekniffen, abgelaufen).</summary>
     event Action<MogResult>? MogResultReceived;
+    /// <summary>Kaffeeklatsch: Einladung oder neuer Stand eines Tisches.</summary>
+    event Action<CardTableView>? CardTableChanged;
+    /// <summary>Kaffeeklatsch: der Tisch ist für mich zu (Id, Grund).</summary>
+    event Action<Guid, string>? CardTableClosed;
 
     Task<IReadOnlyList<RequestType>> GetRequestTypesAsync();
     /// <param name="targets">null = alle</param>
@@ -57,6 +61,15 @@ public interface IBuddyConnection
     Task<MogChallenge> ChallengeMogWithImageAsync(string target, string text, byte[] image);
     /// <summary>Mogg-Battle mit Foto statt Avatar annehmen.</summary>
     Task<MogResult> AnswerMogWithImageAsync(Guid challengeId, byte[] image);
+    /// <summary>Kaffeeklatsch: Tisch eröffnen und einladen; wirft verständlich, wenn der Server das Spiel nicht kennt.</summary>
+    Task<CardTableView> OpenCardTableAsync(string[] invited);
+    Task AnswerCardTableAsync(Guid tableId, bool join);
+    Task StartCardTableAsync(Guid tableId);
+    Task PlayCardAsync(Guid tableId, int cardId, BeanSort? wish, bool lastBean);
+    Task DrawCardAsync(Guid tableId);
+    Task PassTurnAsync(Guid tableId);
+    Task CatchLastBeanAsync(Guid tableId, string userId);
+    Task LeaveCardTableAsync(Guid tableId);
     /// <summary>Ändert den Anzeigenamen; ist die Verbindung offen, meldet sich der Client damit neu an.</summary>
     Task SetDisplayNameAsync(string displayName);
     Task SetPresenceAsync(PresenceState state);

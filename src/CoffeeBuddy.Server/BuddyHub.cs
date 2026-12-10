@@ -111,6 +111,23 @@ public class BuddyHub(
     public Task<MogResult> AnswerMogWithImage(Guid challengeId, byte[] image) =>
         CurrentRoom.Mogs.Answer(CurrentUserId, challengeId, accept: true, image ?? []);
 
+    public Task<CardTableView> OpenCardTable(string[] invited) => CurrentRoom.Cards.Open(CurrentUserId, invited);
+
+    public Task AnswerCardTable(Guid tableId, bool join) => CurrentRoom.Cards.Answer(CurrentUserId, tableId, join);
+
+    public Task StartCardTable(Guid tableId) => CurrentRoom.Cards.Start(CurrentUserId, tableId);
+
+    public Task PlayCard(Guid tableId, int cardId, BeanSort? wish, bool lastBean) =>
+        CurrentRoom.Cards.Play(CurrentUserId, tableId, cardId, wish, lastBean);
+
+    public Task DrawCard(Guid tableId) => CurrentRoom.Cards.Draw(CurrentUserId, tableId);
+
+    public Task PassTurn(Guid tableId) => CurrentRoom.Cards.Pass(CurrentUserId, tableId);
+
+    public Task CatchLastBean(Guid tableId, string userId) => CurrentRoom.Cards.Catch(CurrentUserId, tableId, userId);
+
+    public Task LeaveCardTable(Guid tableId) => CurrentRoom.Cards.Leave(CurrentUserId, tableId);
+
     public Task<int> GetImageLimit() => Task.FromResult(Images.MaxBytes);
 
     public Task<IReadOnlyList<GifInfo>> SearchGifs(string query)

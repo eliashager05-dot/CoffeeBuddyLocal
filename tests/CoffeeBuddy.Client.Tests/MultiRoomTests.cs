@@ -191,6 +191,34 @@ public sealed class MultiRoomTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CardTable_RunsInTheRoomOfTheInvited_OnlyOnce()
+    {
+        var alice = new List<CardTableView>();
+        var dave = new List<CardTableView>();
+        var carol = new List<CardTableView>();
+        _alice.Connection.CardTableChanged += v => { lock (alice) alice.Add(v); };
+        _dave.Connection.CardTableChanged += v => { lock (dave) dave.Add(v); };
+        _carol.Connection.CardTableChanged += v => { lock (carol) carol.Add(v); };
+
+        // Bob (nur X) und Carol (nur Y) sitzen in verschiedenen Räumen: geht nicht
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _alice.Connection.OpenCardTableAsync(["bob", "carol"]));
+
+        // Carol und Dave sind beide in Y (Dave auch in X): der Tisch steht in Y, Dave bekommt jede Ansicht nur einmal
+        var opened = await _alice.Connection.OpenCardTableAsync(["carol", "dave"]);
+        await Until(() => { lock (dave) return dave.Count == 1; }, "Dave ist eingeladen");
+        await _dave.Connection.AnswerCardTableAsync(opened.TableId, true);
+        await _carol.Connection.AnswerCardTableAsync(opened.TableId, true);
+        await _alice.Connection.StartCardTableAsync(opened.TableId);
+        await Until(() => { lock (dave) return dave.Any(v => v.Phase == TablePhase.Playing); }, "Das Spiel läuft");
+
+        await Task.Delay(300);
+        lock (dave) Assert.Equal(4, dave.Count);   // Einladung, eigene Zusage, Carols Zusage, Start
+        lock (carol) Assert.Equal(CardRules.HandSize, carol[^1].Hand.Count);
+        await _alice.Connection.LeaveCardTableAsync(opened.TableId);
+        await Until(() => { lock (carol) return carol[^1].Seats.Count == 2; }, "Alice ist weg");
+    }
+
+    [Fact]
     public async Task Rps_SameServerRoomTwice_ArrivesOnce()
     {
         var url = _server.Server.BaseAddress.ToString();
