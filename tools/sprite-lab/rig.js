@@ -875,7 +875,9 @@
       })() },
     mog: { label: "Mogging", fps: 12,
       // Mogg-Battle: Hand ans Kinn, mit dem Finger zweimal langsam die Jawline entlang bis unters Ohr, dann Kinn hoch,
-      // Hunter-Eyes und Grinsen – kurz das Seitenprofil von der anderen Seite zeigen, zum Schluss blitzt die Jawline
+      // Hunter-Eyes und Grinsen – umdrehen und das Seitenprofil von der anderen Seite flexen (auch dort einmal die
+      // Jawline entlang), zurückdrehen, zum Schluss blitzt die Jawline. Die Arena (MogArenaWindow) kennt den Takt:
+      // Seitenprofil ab Frame 25, Länge 49 Frames.
       frames: (() => {
         const chin = [50, 128, 1], ear = [70, 116, 1], look = { eyes: "hunter", brows: "angry" };
         const mog = { ...look, mouth: "smirk", head: [0, -1] };
@@ -886,7 +888,10 @@
           { ...look, near: chin, t: 2 },
           { ...look, near: ear, head: [0, -1], t: 5, ease: "lin", hold: 1 },
           { ...mog, t: 3, ease: "out", hold: 2 },
-          { ...mog, flip: true, hold: 4 },   // Seitenprofil-Check
+          { ...mog, flip: true, hold: 2 },   // Seitenprofil-Check: umdrehen, Kinn hoch
+          { ...mog, flip: true, near: chin, t: 2 },
+          { ...mog, flip: true, near: ear, t: 4, ease: "lin", hold: 1 },
+          { ...mog, flip: true, t: 2, hold: 2 },
           { ...mog, gleam: 1 },
           { ...mog, gleam: 2, hold: 4 },
           { ...mog, gleam: 1, hold: 1 },

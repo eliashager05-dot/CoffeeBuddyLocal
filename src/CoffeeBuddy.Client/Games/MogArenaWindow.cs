@@ -1,8 +1,10 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using CoffeeBuddy.Avatar;
+using CoffeeBuddy.Avatar.Rig;
 using CoffeeBuddy.Client.Requests;
 using CoffeeBuddy.Client.Sound;
 using CoffeeBuddy.Shared;
@@ -10,14 +12,22 @@ using CoffeeBuddy.Shared;
 namespace CoffeeBuddy.Client.Games;
 
 /// <summary>
-/// Die Mogg-Arena: beide Avatare stehen sich gegenüber und fahren sich mit dem Finger über die Jawline (Animation „mog“),
-/// dann wird Kategorie für Kategorie „vermessen“ und zum Schluss das Urteil verkündet – der Sieger moggt weiter,
+/// Die Mogg-Arena: beide Avatare stehen sich gegenüber. Die Kamera zoomt erst auf den Herausforderer, der seine Jawline
+/// und sein Seitenprofil flext (Animation „mog“), schwenkt dann zum Herausgeforderten, der dasselbe tut, und zoomt wieder
+/// heraus. Dann wird Kategorie für Kategorie „vermessen“ und zum Schluss das Urteil verkündet – der Sieger moggt weiter,
 /// der Verlierer lässt den Kopf hängen. Pixel-Optik wie die anderen Dialoge (<c>Theme/PixelTheme.xaml</c>).
 /// </summary>
 public sealed class MogArenaWindow : Window
 {
     private const double ContentWidth = 420;
-    private static readonly TimeSpan FirstReveal = TimeSpan.FromSeconds(1.2), Step = TimeSpan.FromSeconds(0.7);
+    /// <summary>Vergrößerung beim Zoom auf einen Avatar: ganzzahlig, damit die Pixel scharf bleiben (Kopf und Oberkörper füllen das Bild).</summary>
+    private const double Zoom = 2;
+    /// <summary>Wohin die Kamera beim Zoom zielt: Mitte des Avatars, knapp über dem Mund (Rig-Zeile ~28 von 80) – Haare, Kinn und Hand im Bild.</summary>
+    private const double FocusY = 0.35;
+    private static readonly TimeSpan ZoomIn = TimeSpan.FromSeconds(0.6), Pan = TimeSpan.FromSeconds(0.8), ZoomOut = TimeSpan.FromSeconds(0.6);
+    private static readonly TimeSpan Step = TimeSpan.FromSeconds(0.7), Pause = TimeSpan.FromSeconds(0.4);
+    /// <summary>Länge von „mog“ und ab wann der Avatar sich fürs Seitenprofil umdreht (Frame 25, siehe rig.js).</summary>
+    private static readonly TimeSpan MogLength = Length("mog"), SideProfileAt = TimeSpan.FromSeconds(25.0 / RigCatalog.AnimOf("mog", "none").Fps);
 
     private static readonly Uri Theme = new("/CoffeeBuddy.Client;component/Theme/PixelTheme.xaml", UriKind.Relative);
     private static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(0xC8, 0x50, 0x4A));
@@ -30,8 +40,12 @@ public sealed class MogArenaWindow : Window
     private readonly AvatarView _left, _right;
     private readonly TextBlock _status;
     private readonly TextBlock _verdict;
-    private readonly Queue<Action> _steps = new();
-    private readonly DispatcherTimer _timer = new() { Interval = Step };
+    private readonly Grid _camera = new();
+    private readonly ScaleTransform _zoom = new();
+    private readonly TranslateTransform _pan = new();
+    /// <summary>Ablauf: je Schritt die Wartezeit davor und was dann passiert.</summary>
+    private readonly Queue<(TimeSpan Wait, Action Do)> _steps = new();
+    private readonly DispatcherTimer _timer = new();
 
     /// <param name="rematch">„Revanche“; null = kein Button.</param>
     public MogArenaWindow(MogResult result, string me, Action? rematch, SoundService? sound = null)
@@ -77,10 +91,18 @@ public sealed class MogArenaWindow : Window
         Grid.SetColumn(vs, 1);
         stage.Children.Add(vs);
         stage.Children.Add(Corner(_right, NameOf(result.OpponentId, result.OpponentDisplayName), 2));
-        card.Children.Add(stage);
+        // Kamera: die Bühne wird skaliert und verschoben, das Fenster dahinter schneidet ab
+        _camera.Children.Add(stage);
+        _camera.RenderTransform = new TransformGroup { Children = { _zoom, _pan } };
+        card.Children.Add(new Border { ClipToBounds = true, Child = _camera });
 
-        _status = Styled("Hint", new TextBlock { Text = "Jawline wird vermessen …", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) });
+        _status = Styled("Hint", new TextBlock { Text = "Ring frei …", HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) });
         card.Children.Add(_status);
+
+        // Erst flext jeder für sich, die Kamera ganz nah dran
+        Flex(_left, result.ChallengerDisplayName, first: true);
+        Flex(_right, result.OpponentDisplayName, first: false);
+        _steps.Enqueue((Pause, () => { Idle(_right); Camera(1, 0, 0, ZoomOut); _status.Text = "Die Jury vermisst …"; }));
 
         var table = new Grid();
         table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
@@ -101,7 +123,7 @@ public sealed class MogArenaWindow : Window
             var cells = new UIElement[] { Score(a, a > b), line, Score(b, b > a) };
             AddRow(table, row++, cells);
             var label = category.Label;
-            _steps.Enqueue(() => { Reveal(cells); _status.Text = $"{label} vermessen."; });
+            _steps.Enqueue((Step, () => { Reveal(cells); _status.Text = $"{label} vermessen."; }));
         }
         var total = new UIElement[]
         {
@@ -110,7 +132,7 @@ public sealed class MogArenaWindow : Window
             Score(opponent.Total, opponent.Total > challenger.Total, total: true),
         };
         AddRow(table, row, total, top: 8);
-        _steps.Enqueue(() => { Reveal(total); _status.Text = "Die Jury berät …"; });
+        _steps.Enqueue((Step, () => { Reveal(total); _status.Text = "Die Jury berät …"; }));
         card.Children.Add(table);
 
         _verdict = new TextBlock
@@ -120,7 +142,7 @@ public sealed class MogArenaWindow : Window
         };
         Hide(_verdict);
         card.Children.Add(_verdict);
-        _steps.Enqueue(Decide);
+        _steps.Enqueue((Step, Decide));
 
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, -6) };
         if (rematch is not null)
@@ -165,21 +187,79 @@ public sealed class MogArenaWindow : Window
     internal void RevealAll()
     {
         _timer.Stop();
-        while (_steps.Count > 0) _steps.Dequeue()();
+        while (_steps.Count > 0) _steps.Dequeue().Do();
     }
 
     private void Begin()
     {
         _sound?.Play(Jingle.Hello);
-        _timer.Interval = FirstReveal;
+        Schedule();
+    }
+
+    /// <summary>Nächsten Schritt nach seiner Wartezeit ausführen.</summary>
+    private void Schedule()
+    {
+        if (!_steps.TryPeek(out var next)) return;
+        _timer.Interval = next.Wait;
         _timer.Start();
     }
 
     private void Next()
     {
-        _timer.Interval = Step;
-        if (_steps.TryDequeue(out var step)) step();
-        if (_steps.Count == 0) _timer.Stop();
+        _timer.Stop();
+        if (_steps.TryDequeue(out var step)) step.Do();
+        Schedule();
+    }
+
+    /// <summary>
+    /// Ein Avatar flext allein: die Kamera zoomt auf ihn (beim zweiten schwenkt sie hinüber), er fährt sich über die
+    /// Jawline, dreht sich fürs Seitenprofil um und blitzt; danach steht er wieder still.
+    /// </summary>
+    private void Flex(AvatarView avatar, string name, bool first)
+    {
+        var other = first ? null : _left;
+        _steps.Enqueue((Pause, () =>
+        {
+            if (other is not null) Idle(other);
+            Focus(avatar, first ? ZoomIn : Pan);
+            _status.Text = $"📐 {name} flext die Jawline …";
+        }));
+        _steps.Enqueue((first ? ZoomIn : Pan, () =>
+        {
+            avatar.Loop = false;
+            avatar.Animation = "mog";
+        }));
+        _steps.Enqueue((SideProfileAt, () => _status.Text = "👤 … und das Seitenprofil!"));
+        _steps.Enqueue((MogLength - SideProfileAt, () => _status.Text = $"✨ {name} hat geflext."));
+    }
+
+    private static void Idle(AvatarView avatar)
+    {
+        avatar.Loop = true;
+        avatar.Animation = "idle";
+    }
+
+    /// <summary>Kamera auf Kinnhöhe eines Avatars richten (Mitte des Bildes), mit <see cref="Zoom"/>.</summary>
+    private void Focus(AvatarView avatar, TimeSpan duration)
+    {
+        var p = avatar.TranslatePoint(new Point(avatar.ActualWidth / 2, avatar.ActualHeight * FocusY), _camera);
+        Camera(Zoom, _camera.ActualWidth / 2 - Zoom * p.X, _camera.ActualHeight / 2 - Zoom * p.Y, duration);
+    }
+
+    private void Camera(double scale, double x, double y, TimeSpan duration)
+    {
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseInOut };
+        DoubleAnimation To(double value) => new(value, duration) { EasingFunction = ease };
+        _zoom.BeginAnimation(ScaleTransform.ScaleXProperty, To(scale));
+        _zoom.BeginAnimation(ScaleTransform.ScaleYProperty, To(scale));
+        _pan.BeginAnimation(TranslateTransform.XProperty, To(x));
+        _pan.BeginAnimation(TranslateTransform.YProperty, To(y));
+    }
+
+    private static TimeSpan Length(string anim)
+    {
+        var info = RigCatalog.AnimOf(anim, "none");
+        return TimeSpan.FromSeconds((double)info.FrameCount / info.Fps);
     }
 
     private void Decide()
@@ -201,8 +281,8 @@ public sealed class MogArenaWindow : Window
     {
         Recipe = recipe?.Sanitize() ?? new AvatarRecipe(),
         ItemOverride = "none",   // Hände frei für die Jawline (und keine Werkzeug-Animation)
-        Animation = "mog",
-        Loop = false,
+        Animation = "idle",
+        Loop = true,
         Mirrored = mirrored,
         HorizontalAlignment = HorizontalAlignment.Center,
     };
