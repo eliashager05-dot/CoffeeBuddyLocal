@@ -21,6 +21,28 @@ public sealed class FakeBuddyConnection : IBuddyConnection
     public event Action<Guid, DateTimeOffset, string>? LaterConfirmed;
     public event Action<Guid, string, string>? Reminder;
     public event Action<BuddyMessage>? MessageReceived;
+    public event Action<RpsChallenge>? RpsChallengeReceived;
+    public event Action<RpsResult>? RpsResultReceived;
+
+    /// <summary>Hand des Herausforderers bei eingehenden Herausforderungen (<see cref="AnswerRpsAsync"/> entscheidet damit).</summary>
+    public RpsHand ChallengerHand { get; set; } = RpsHand.Rock;
+
+    public Task<RpsChallenge> ChallengeRpsAsync(string target, RpsHand hand, string text)
+    {
+        Record($"ChallengeRps {target} {hand} {text}");
+        return Task.FromResult(new RpsChallenge(Guid.NewGuid(), Me.UserId, Me.DisplayName, null, target, text,
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow + Rps.Validity));
+    }
+
+    public Task<RpsResult> AnswerRpsAsync(Guid challengeId, RpsHand? hand)
+    {
+        Record($"AnswerRps {challengeId} {(hand?.ToString() ?? "-")}");
+        return Task.FromResult(new RpsResult(challengeId, hand is null ? RpsEnd.Declined : RpsEnd.Played,
+            "bob", "Bob", null, ChallengerHand, Me.UserId, Me.DisplayName, null, hand));
+    }
+
+    public void RaiseRpsChallenge(RpsChallenge challenge) => RpsChallengeReceived?.Invoke(challenge);
+    public void RaiseRpsResult(RpsResult result) => RpsResultReceived?.Invoke(result);
 
     /// <summary>Antwort auf die nächste Nachricht; Standard: alle erreicht.</summary>
     public MessageResult? NextMessageResult { get; set; }

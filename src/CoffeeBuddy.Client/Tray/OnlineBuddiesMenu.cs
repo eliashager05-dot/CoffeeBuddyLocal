@@ -1,4 +1,5 @@
 using System.Windows;
+using CoffeeBuddy.Client.Games;
 using CoffeeBuddy.Client.Messages;
 using CoffeeBuddy.Client.Requests;
 
@@ -6,7 +7,8 @@ namespace CoffeeBuddy.Client.Tray;
 
 /// <summary>
 /// Verbindungszustand und die Buddies, die gerade online sind. Je Person ein Untermenü mit allem, was man ihr
-/// schicken kann: jeder Anfragetyp, „Nachricht“ mit den Emotionen und „Stummschalten“ bzw. „Stumm aufheben“.
+/// schicken kann: jeder Anfragetyp, „Nachricht“ mit den Emotionen, „Schere, Stein, Papier …“ und „Stummschalten“
+/// bzw. „Stumm aufheben“.
 /// </summary>
 public sealed class OnlineBuddiesMenu(
     IBuddyConnection connection,
@@ -15,7 +17,8 @@ public sealed class OnlineBuddiesMenu(
     OutgoingRequestStore outgoing,
     MuteList mutes,
     UserActions actions,
-    MessageComposer composer) : ITrayMenuContributor
+    MessageComposer composer,
+    RpsComposer? games = null) : ITrayMenuContributor
 {
     public int Order => TrayMenuOrder.Buddies;
 
@@ -50,6 +53,8 @@ public sealed class OnlineBuddiesMenu(
                     .Select(e => new MenuNode(MessageTexts.Label(e)) { Click = () => composer.Compose([buddy.UserId], e) })
                     .ToList(),
             });
+            if (games is not null)
+                children.Add(new MenuNode($"{RpsTexts.Name} …") { Click = () => games.Challenge(buddy.UserId) });
             children.Add(MenuNode.Separator);
             children.Add(new MenuNode(muted ? "Stumm aufheben" : "Stummschalten")
             {

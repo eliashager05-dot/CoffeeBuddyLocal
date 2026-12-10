@@ -52,6 +52,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     /// aus dem alten Team-Schlüssel) – dann kommt jede Nachricht über beide Verbindungen.
     /// </summary>
     private readonly Dictionary<Guid, DateTimeOffset> _seenMessages = new();
+    /// <summary>Herausforderung zu Schere, Stein, Papier → Raum, aus dem sie kam (dorthin geht die Antwort).</summary>
+    private readonly Dictionary<Guid, (Member Member, DateTimeOffset At)> _games = new();
     private volatile Profile _me;
     private PresenceState? _presence;
     private ConnectionStatus _status = ConnectionStatus.Disconnected;
@@ -99,6 +101,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     public event Action<Guid, DateTimeOffset, string>? LaterConfirmed;
     public event Action<Guid, string, string>? Reminder;
     public event Action<BuddyMessage>? MessageReceived;
+    public event Action<RpsChallenge>? RpsChallengeReceived;
+    public event Action<RpsResult>? RpsResultReceived;
 
     /// <summary>Ein Raum wurde betreten, verlassen oder hat seinen Zustand geändert.</summary>
     public event Action? RoomsChanged;
@@ -144,6 +148,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
                 _members.Sort((a, b) => IndexIn(wanted, a).CompareTo(IndexIn(wanted, b)));
                 foreach (var id in _incoming.Where(e => removed.Contains(e.Value.Member)).Select(e => e.Key).ToList())
                     _incoming.Remove(id);
+                foreach (var id in _games.Where(e => removed.Contains(e.Value.Member)).Select(e => e.Key).ToList())
+                    _games.Remove(id);
                 started = _started;
             }
 
@@ -222,19 +228,30 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
         connection.ResponseReceived += (id, r) => Route(m, id, x => ResponseReceived?.Invoke(x, r));
         connection.LaterConfirmed += (id, at, with) => Route(m, id, x => LaterConfirmed?.Invoke(x, at, with));
         connection.Reminder += (id, with, type) => Route(m, id, x => Reminder?.Invoke(x, with, type));
-        connection.MessageReceived += msg => { if (IsMember(m) && FirstTime(msg)) MessageReceived?.Invoke(msg); };
+        connection.MessageReceived += msg => { if (IsMember(m) && FirstTime(msg.Id)) MessageReceived?.Invoke(msg); };
+        connection.RpsChallengeReceived += c =>
+        {
+            if (!IsMember(m)) return;
+            lock (_lock)
+            {
+                // Derselbe Raum über zwei Verbindungen: nur einmal zeigen, geantwortet wird über die erste.
+                if (!_games.TryAdd(c.Id, (m, DateTimeOffset.UtcNow))) return;
+            }
+            RpsChallengeReceived?.Invoke(c);
+        };
+        connection.RpsResultReceived += r => { if (IsMember(m) && FirstTime(r.ChallengeId)) RpsResultReceived?.Invoke(r); };
         return m;
     }
 
-    /// <summary>Jede Nachricht nur einmal weiterreichen (siehe <see cref="_seenMessages"/>).</summary>
-    private bool FirstTime(BuddyMessage message)
+    /// <summary>Jede Nachricht (bzw. jedes Spielergebnis) nur einmal weiterreichen (siehe <see cref="_seenMessages"/>).</summary>
+    private bool FirstTime(Guid messageId)
     {
         var now = DateTimeOffset.UtcNow;
         lock (_lock)
         {
             foreach (var id in _seenMessages.Where(e => e.Value < now - KeepSeenMessages).Select(e => e.Key).ToList())
                 _seenMessages.Remove(id);
-            return _seenMessages.TryAdd(message.Id, now);
+            return _seenMessages.TryAdd(messageId, now);
         }
     }
 
@@ -550,6 +567,21 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
         return new MessageResult(notReached);
     }
 
+    /// <summary>Über den ersten Raum, in dem der Buddy online ist.</summary>
+    public Task<RpsChallenge> ChallengeRpsAsync(string target, RpsHand hand, string text) =>
+        Plan([target])[0].Member.Connection.ChallengeRpsAsync(target, hand, text);
+
+    /// <summary>In den Raum, aus dem die Herausforderung kam.</summary>
+    public Task<RpsResult> AnswerRpsAsync(Guid challengeId, RpsHand? hand)
+    {
+        BuddyConnection? from;
+        lock (_lock)
+        {
+            from = _games.Remove(challengeId, out var e) && _members.Contains(e.Member) ? e.Member.Connection : null;
+        }
+        return (from ?? First()).AnswerRpsAsync(challengeId, hand);
+    }
+
     /// <summary>Sucht im ersten verbundenen Raum, dessen Server GIFs kann.</summary>
     public async Task<IReadOnlyList<GifInfo>> SearchGifsAsync(string query)
     {
@@ -648,6 +680,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
         }
         foreach (var id in _incoming.Where(e => e.Value.At < cutoff).Select(e => e.Key).ToList())
             _incoming.Remove(id);
+        foreach (var id in _games.Where(e => e.Value.At < cutoff).Select(e => e.Key).ToList())
+            _games.Remove(id);
     }
 
     private static bool SameUser(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

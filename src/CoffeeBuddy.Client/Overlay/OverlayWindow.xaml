@@ -92,6 +92,11 @@
                 <!-- Minuten-Buttons aus IncomingRequestStore.LaterChoices, im Code davor eingefügt -->
                 <Button Content="&lt;" ToolTip="Zurück" Style="{StaticResource PixelButton}" Click="OnLaterBackClick" />
             </StackPanel>
+            <StackPanel x:Name="ChallengeButtons" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0"
+                        Visibility="Collapsed">
+                <!-- Schere, Stein, Papier: Hand-Buttons aus RpsTexts.All, im Code davor eingefügt -->
+                <Button Content="Nein" ToolTip="Ablehnen" Style="{StaticResource DeclineButton}" Click="OnChallengeDeclineClick" />
+            </StackPanel>
             <StackPanel x:Name="ReminderButtons" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0"
                         Visibility="Collapsed">
                 <Button x:Name="ReplyButton" Content="Antworten" Style="{StaticResource PixelButton}" Click="OnReplyClick"

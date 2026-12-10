@@ -93,6 +93,12 @@ public class BuddyHub(
     public Task<MessageResult> SendImageMessage(string[] targets, Emotion emotion, string text, byte[] image) =>
         CurrentRoom.Messages.SendMessage(CurrentUserId, targets, emotion, text, image: image ?? throw new HubException("Kein Bild"));
 
+    public Task<RpsChallenge> ChallengeRps(string target, RpsHand hand, string text) =>
+        CurrentRoom.Games.Challenge(CurrentUserId, target, hand, text);
+
+    public Task<RpsResult> AnswerRps(Guid challengeId, RpsHand? hand) =>
+        CurrentRoom.Games.Answer(CurrentUserId, challengeId, hand);
+
     public Task<int> GetImageLimit() => Task.FromResult(Images.MaxBytes);
 
     public Task<IReadOnlyList<GifInfo>> SearchGifs(string query)

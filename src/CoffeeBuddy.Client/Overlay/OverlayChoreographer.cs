@@ -55,6 +55,8 @@ public sealed class OverlayChoreographer : IDisposable
     /// <summary>Gegenstand in der Hand: mit eigener Animation (Lichtschwert, Angel) dauert ein Durchgang anders.</summary>
     private readonly string? _item;
     private readonly Emotion? _emotion;
+    /// <summary>Herausforderung: Ergebnis steht fest (<see cref="Resolve"/>).</summary>
+    private bool _resolved;
 
     public OverlayMode Mode { get; }
     public int WalkDistance { get; }
@@ -67,6 +69,11 @@ public sealed class OverlayChoreographer : IDisposable
     public ResponseKind? Response { get; private set; }
     /// <summary>Endete durch Zeitablauf (Anfrage bleibt offen).</summary>
     public bool TimedOut { get; private set; }
+    /// <summary>Herausforderung: Ergebnis wird gezeigt.</summary>
+    public bool Resolved
+    {
+        get { lock (_lock) return _resolved; }
+    }
 
     /// <summary>Zustand oder Animation hat sich geändert.</summary>
     public event Action? Changed;
@@ -121,12 +128,12 @@ public sealed class OverlayChoreographer : IDisposable
         Changed?.Invoke();
     }
 
-    /// <summary>Klick auf einen Antwort-Button. Nur im Idle wirksam.</summary>
+    /// <summary>Klick auf einen Antwort-Button (bei einer Herausforderung nur „Ablehnen“). Nur im Idle wirksam.</summary>
     public bool Respond(ResponseKind kind)
     {
         lock (_lock)
         {
-            if (Phase != OverlayPhase.Idle || Mode != OverlayMode.Request) return false;
+            if (Phase != OverlayPhase.Idle || Mode is not (OverlayMode.Request or OverlayMode.Challenge) || _resolved) return false;
             StopIdleTimers();
             Phase = OverlayPhase.Reaction;
             Response = kind;
@@ -139,13 +146,52 @@ public sealed class OverlayChoreographer : IDisposable
         return true;
     }
 
-    /// <summary>Erinnerung oder Nachricht mit „OK“ bestätigt: hinaus. Im Idle dieser Modi wirksam, bei Nachrichten auch während der Emotion.</summary>
+    /// <summary>
+    /// Herausforderung: Hand gewählt, der Server entscheidet. Der Avatar wartet ohne Zeitablauf, bis <see cref="Resolve"/>
+    /// oder <see cref="Withdraw"/> kommt. Nur im Idle wirksam.
+    /// </summary>
+    public bool Hold()
+    {
+        lock (_lock)
+        {
+            if (Phase != OverlayPhase.Idle || Mode != OverlayMode.Challenge || _resolved) return false;
+            StopIdleTimers();
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Herausforderung entschieden: der Avatar spielt <paramref name="emotion"/>, die Blase (jetzt mit dem Ergebnis) bleibt
+    /// stehen; danach wie bei einer Nachricht bis „OK“ oder Zeitablauf.
+    /// </summary>
+    public bool Resolve(Emotion emotion)
+    {
+        lock (_lock)
+        {
+            if (Phase != OverlayPhase.Idle || Mode != OverlayMode.Challenge || _resolved) return false;
+            StopIdleTimers();
+            _resolved = true;
+            Phase = OverlayPhase.Reaction;
+            var anim = EmotionAnimation(emotion);
+            SetAnim(anim, loop: true, mirrored: false);
+            _phaseTimer?.Dispose();
+            _phaseTimer = Once(AnimationLength(anim, _item) * ReactionCycles, RestAfterMessage);
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>
+    /// Erinnerung, Nachricht oder entschiedene Herausforderung mit „OK“ bestätigt: hinaus. Im Idle dieser Modi wirksam,
+    /// bei Nachrichten und Herausforderungen auch während der Emotion.
+    /// </summary>
     public bool Dismiss()
     {
         lock (_lock)
         {
-            var idle = Phase == OverlayPhase.Idle && Mode is OverlayMode.Reminder or OverlayMode.Message;
-            var reacting = Phase == OverlayPhase.Reaction && Mode == OverlayMode.Message;
+            var showsText = Mode == OverlayMode.Message || (Mode == OverlayMode.Challenge && _resolved);
+            var idle = Phase == OverlayPhase.Idle && (Mode == OverlayMode.Reminder || showsText);
+            var reacting = Phase == OverlayPhase.Reaction && showsText;
             if (!idle && !reacting) return false;
             StopIdleTimers();
         }
@@ -204,7 +250,8 @@ public sealed class OverlayChoreographer : IDisposable
                 Phase = OverlayPhase.Idle;
                 SetAnim("idle", loop: true, mirrored: false);
                 _timeoutTimer = Once(Timeout, OnTimeout);
-                ScheduleUse();
+                // Ohne Gegenstand gibt es nichts zu benutzen.
+                if (Mode != OverlayMode.Challenge) ScheduleUse();
             }
         }
         Changed?.Invoke();

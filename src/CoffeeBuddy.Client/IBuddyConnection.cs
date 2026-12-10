@@ -20,6 +20,10 @@ public interface IBuddyConnection
     event Action<Guid, DateTimeOffset, string>? LaterConfirmed;
     event Action<Guid, string, string>? Reminder;
     event Action<BuddyMessage>? MessageReceived;
+    /// <summary>Jemand fordert mich zu Schere, Stein, Papier heraus.</summary>
+    event Action<RpsChallenge>? RpsChallengeReceived;
+    /// <summary>Ausgang einer eigenen Herausforderung (gespielt, abgelehnt, abgelaufen).</summary>
+    event Action<RpsResult>? RpsResultReceived;
 
     Task<IReadOnlyList<RequestType>> GetRequestTypesAsync();
     /// <param name="targets">null = alle</param>
@@ -37,6 +41,10 @@ public interface IBuddyConnection
     Task<MessageResult> SendMessageAsync(string[] targets, Emotion emotion, string text, string? gifId = null, byte[]? image = null);
     /// <summary>GIF-Suche über den Server (Giphy); leer = gerade beliebte. Wirft, wenn der Server keine GIFs kann.</summary>
     Task<IReadOnlyList<GifInfo>> SearchGifsAsync(string query);
+    /// <summary>Schere, Stein, Papier: Herausforderung mit schon gewählter Hand. Wirft, wenn der Buddy nicht erreichbar ist oder der Server das Spiel nicht kennt.</summary>
+    Task<RpsChallenge> ChallengeRpsAsync(string target, RpsHand hand, string text);
+    /// <summary>Herausforderung beantworten (Hand) oder ablehnen (null); liefert den Ausgang.</summary>
+    Task<RpsResult> AnswerRpsAsync(Guid challengeId, RpsHand? hand);
     /// <summary>Ändert den Anzeigenamen; ist die Verbindung offen, meldet sich der Client damit neu an.</summary>
     Task SetDisplayNameAsync(string displayName);
     Task SetPresenceAsync(PresenceState state);

@@ -1,5 +1,6 @@
 using System.Windows;
 using CoffeeBuddy.Client.Editor;
+using CoffeeBuddy.Client.Games;
 using CoffeeBuddy.Client.Overlay;
 using CoffeeBuddy.Client.Presence;
 using CoffeeBuddy.Client.Requests;
@@ -86,6 +87,7 @@ public partial class App : Application
         builder.Services.AddRooms();
         builder.Services.AddSingleton<ITrayMenuContributor, ExitMenu>();
         builder.Services.AddRequests();
+        builder.Services.AddGames();
         builder.Services.AddAvatarEditor();
         builder.Services.AddOverlay();
         builder.Services.AddPresence();
@@ -96,6 +98,7 @@ public partial class App : Application
         _host = builder.Build();
         _host.Services.GetRequiredService<BuddyDirectory>();
         _host.Services.StartRequests();
+        _host.Services.StartGames();
         _host.Services.StartAvatarEditor();
         _host.Services.StartPresence();
         await _host.StartAsync();
