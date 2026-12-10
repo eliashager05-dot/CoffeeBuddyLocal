@@ -198,6 +198,35 @@ public class BuddyHubTests(HubFactory factory) : IClassFixture<HubFactory>
     }
 
     [Fact]
+    public async Task ChallengeMogWithImage_PhotosReachBothSides()
+    {
+        await using var alice = Connect();
+        await using var bob = Connect();
+        var challenged = new TaskCompletionSource<MogChallenge>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var decided = new TaskCompletionSource<MogResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bob.On<MogChallenge>(nameof(IBuddyClient.ReceiveMogChallenge), c => challenged.TrySetResult(c));
+        alice.On<MogResult>(nameof(IBuddyClient.ReceiveMogResult), r => decided.TrySetResult(r));
+        await alice.StartAsync();
+        await bob.StartAsync();
+        await alice.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("alice-p", "Alice"));
+        await bob.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("bob-p", "Bob"));
+        var alicePhoto = MessageServiceTests.Png(Images.MaxBytes);
+        var bobPhoto = MessageServiceTests.Png(Images.MaxBytes);
+
+        await alice.InvokeAsync<MogChallenge>(nameof(IBuddyHub.ChallengeMogWithImage), "bob-p", "", alicePhoto);
+        var challenge = await challenged.Task.WaitAsync(Timeout);
+        Assert.Equal(alicePhoto, challenge.FromImage);
+
+        var answer = await bob.InvokeAsync<MogResult>(nameof(IBuddyHub.AnswerMogWithImage), challenge.Id, bobPhoto);
+        var result = await decided.Task.WaitAsync(Timeout);
+        Assert.Equal(MogEnd.Played, answer.End);
+        Assert.Equal(alicePhoto, answer.ChallengerImage);
+        Assert.Equal(bobPhoto, result.OpponentImage);
+        Assert.Equal(alicePhoto, result.ChallengerImage);
+        Assert.Equal(answer.WinnerId, result.WinnerId);
+    }
+
+    [Fact]
     public async Task ChallengeRps_ReachesOpponent_AndResultReachesChallenger()
     {
         await using var alice = Connect();

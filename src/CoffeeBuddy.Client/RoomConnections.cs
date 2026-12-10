@@ -586,6 +586,14 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     /// <summary>In den Raum, aus dem die Herausforderung kam.</summary>
     public Task<MogResult> AnswerMogAsync(Guid challengeId, bool accept) => RoomOf(challengeId).AnswerMogAsync(challengeId, accept);
 
+    /// <summary>Über den ersten Raum, in dem der Buddy online ist.</summary>
+    public Task<MogChallenge> ChallengeMogWithImageAsync(string target, string text, byte[] image) =>
+        Plan([target])[0].Member.Connection.ChallengeMogWithImageAsync(target, text, image);
+
+    /// <summary>In den Raum, aus dem die Herausforderung kam.</summary>
+    public Task<MogResult> AnswerMogWithImageAsync(Guid challengeId, byte[] image) =>
+        RoomOf(challengeId).AnswerMogWithImageAsync(challengeId, image);
+
     /// <summary>Verbindung des Raums, aus dem eine Herausforderung kam (und vergessen); unbekannt = der erste Raum.</summary>
     private BuddyConnection RoomOf(Guid challengeId)
     {

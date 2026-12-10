@@ -105,6 +105,12 @@ public class BuddyHub(
     public Task<MogResult> AnswerMog(Guid challengeId, bool accept) =>
         CurrentRoom.Mogs.Answer(CurrentUserId, challengeId, accept);
 
+    public Task<MogChallenge> ChallengeMogWithImage(string target, string text, byte[] image) =>
+        CurrentRoom.Mogs.Challenge(CurrentUserId, target, text, image ?? []);
+
+    public Task<MogResult> AnswerMogWithImage(Guid challengeId, byte[] image) =>
+        CurrentRoom.Mogs.Answer(CurrentUserId, challengeId, accept: true, image ?? []);
+
     public Task<int> GetImageLimit() => Task.FromResult(Images.MaxBytes);
 
     public Task<IReadOnlyList<GifInfo>> SearchGifs(string query)

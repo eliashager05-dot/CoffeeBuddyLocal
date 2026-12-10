@@ -185,6 +185,66 @@ public class MogServiceTests : IDisposable
         failing.Dispose();
     }
 
+    [Fact]
+    public async Task Photos_TravelWithTheBattle_AndAreMeasuredWithoutAvatarBonuses()
+    {
+        var alicePhoto = MessageServiceTests.Png(2000);
+        var bobPhoto = MessageServiceTests.Png(3000);
+        var challenge = await _service.Challenge("alice", "bob", "Foto-Duell", alicePhoto);
+        Assert.Equal(alicePhoto, Assert.Single(Challenges("bob")).FromImage);
+
+        var answer = await _service.Answer("bob", challenge.Id, accept: true, bobPhoto);
+
+        Assert.Equal(alicePhoto, answer.ChallengerImage);
+        Assert.Equal(bobPhoto, answer.OpponentImage);
+        Assert.Equal(new MogScore(60, 60, 60, 60), answer.ChallengerScore);   // kein Bart-, kein Kronen-Bonus
+        Assert.Equal(new MogScore(60, 60, 60, 60), answer.OpponentScore);
+        Assert.Null(answer.WinnerId);
+        var told = Assert.Single(Results("alice"));
+        Assert.Equal(bobPhoto, told.OpponentImage);
+        Assert.Equal("full", told.ChallengerAvatar?.Beard);   // Avatar bleibt dabei (für Menüs und Benachrichtigungen)
+    }
+
+    [Fact]
+    public async Task Photo_OnOneSide_TheOtherKeepsItsAvatarBonuses()
+    {
+        var challenge = await _service.Challenge("alice", "bob", "");
+        var answer = await _service.Answer("bob", challenge.Id, accept: true, MessageServiceTests.Png(500));
+
+        Assert.Null(answer.ChallengerImage);
+        Assert.NotNull(answer.OpponentImage);
+        Assert.True(answer.ChallengerScore!.Jawline > 60);
+        Assert.Equal(new MogScore(60, 60, 60, 60), answer.OpponentScore);
+        Assert.Equal("alice", answer.WinnerId);
+    }
+
+    [Fact]
+    public async Task Photo_NotPlayed_IsNotSentBack()
+    {
+        var declined = await _service.Challenge("alice", "bob", "", MessageServiceTests.Png(500));
+        var result = await _service.Answer("bob", declined.Id, accept: false);
+        Assert.Null(result.ChallengerImage);
+
+        await _service.Challenge("alice", "carol", "", MessageServiceTests.Png(500));
+        _time.Advance(Mog.Validity);
+        Assert.All(Results("alice"), r => Assert.Null(r.ChallengerImage));
+    }
+
+    [Fact]
+    public async Task InvalidPhotos_AreRejected_AndTheChallengeStaysOpen()
+    {
+        await Assert.ThrowsAsync<HubException>(() => _service.Challenge("alice", "bob", "", MessageServiceTests.Png(Images.MaxBytes + 1)));
+        await Assert.ThrowsAsync<HubException>(() => _service.Challenge("alice", "bob", "", [1, 2, 3]));
+        await Assert.ThrowsAsync<HubException>(() => _service.Challenge("alice", "bob", "", []));
+        Assert.Empty(Challenges("bob"));
+
+        var challenge = await _service.Challenge("alice", "bob", "");
+        await Assert.ThrowsAsync<HubException>(() => _service.Answer("bob", challenge.Id, accept: true, [1, 2, 3]));
+        await Assert.ThrowsAsync<HubException>(() => _service.Answer("bob", challenge.Id, accept: false, MessageServiceTests.Png(500)));
+        Assert.True(_service.IsOpen(challenge.Id));
+        Assert.Equal(MogEnd.Played, (await _service.Answer("bob", challenge.Id, accept: true, MessageServiceTests.Png(500))).End);
+    }
+
     private sealed class ThrowingNotifier : IRequestNotifier
     {
         public IBuddyClient User(string userId) => throw new InvalidOperationException("weg");

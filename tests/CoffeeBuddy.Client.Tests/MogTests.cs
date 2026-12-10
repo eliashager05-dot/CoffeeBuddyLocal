@@ -56,6 +56,19 @@ public sealed class MogTextsTests
     }
 
     [Fact]
+    public void Challenge_WithPhoto_SaysSo()
+    {
+        var now = new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.Zero);
+        var plain = new MogChallenge(Guid.NewGuid(), "bob", "Bob", null, "alice", "", now, now + Mog.Validity);
+        var photo = plain with { FromImage = [1, 2, 3] };
+
+        Assert.DoesNotContain("📷", MogTexts.Challenge(plain));
+        Assert.EndsWith("📷 Tritt mit Foto an.", MogTexts.Challenge(photo));
+        Assert.Equal("💪 Bob – Mogg-Battle (noch 3:00)", MogTexts.MenuEntry(plain, now));
+        Assert.Equal("📷 Bob – Mogg-Battle (noch 3:00)", MogTexts.MenuEntry(photo, now));
+    }
+
+    [Fact]
     public void ArenaAnimation_WinnerMogs_LoserIsSad_TieWaves()
     {
         var result = Played(new(90, 90, 90, 90), new(50, 50, 50, 50));
@@ -163,6 +176,41 @@ public sealed class MogBattlesTests : IDisposable
     }
 
     [Fact]
+    public async Task Photo_ChallengeAndAnswer_GoThroughThePhotoMethods()
+    {
+        var decided = new List<MogResult>();
+        _battles.Decided += decided.Add;
+        var sent = await _battles.ChallengeAsync("lisa", "", photo: new byte[10]);
+        Assert.Contains("ChallengeMogWithImage lisa  10", _f.Connection.Calls);
+        Assert.Equal(10, sent.FromImage?.Length);
+
+        var challenge = Challenge();
+        _f.Connection.RaiseMogChallenge(challenge);
+        var result = await _battles.AnswerAsync(challenge.Id, accept: true, photo: new byte[20]);
+
+        Assert.Contains($"AnswerMogWithImage {challenge.Id} 20", _f.Connection.Calls);
+        Assert.DoesNotContain(_f.Connection.Calls, c => c.StartsWith("AnswerMog "));
+        Assert.Equal(20, result.OpponentImage?.Length);
+        Assert.Equal([result], decided);
+        Assert.Empty(_battles.Open);
+        await Assert.ThrowsAsync<ArgumentException>(() => _battles.AnswerAsync(challenge.Id, accept: false, photo: new byte[1]));
+    }
+
+    [Fact]
+    public async Task Photo_ServerCannotYet_ChallengeStaysOpen_ForTheAvatar()
+    {
+        var challenge = Challenge();
+        _f.Connection.RaiseMogChallenge(challenge);
+        _f.Connection.MogPhotoFailure = new InvalidOperationException("Dieser Server kann noch kein Mogg-Battle mit Foto");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _battles.AnswerAsync(challenge.Id, true, new byte[5]));
+
+        Assert.Equal([challenge], _battles.Open);
+        await _battles.AnswerAsync(challenge.Id, true);
+        Assert.Contains($"AnswerMog {challenge.Id} True", _f.Connection.Calls);
+    }
+
+    [Fact]
     public async Task Challenge_EmptyTarget_Throws()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(() => _battles.ChallengeAsync(" "));
@@ -208,6 +256,29 @@ public sealed class MogBattlesTests : IDisposable
         entry.Child("💪 Annehmen").Click!();
         Assert.Contains($"AnswerMog {challenge.Id} True", _f.Connection.Calls);
         Assert.Empty(menu.CreateNodes());
+    }
+
+    [Fact]
+    public void Menu_WithPhotos_AcceptsWithAPhoto_CancelSendsNothing()
+    {
+        var games = new RpsGames(_f.Connection, _f.Directory, _f.Notifier, _f.Time);
+        var picker = new FakePhotoPicker();
+        var menu = new RpsMenu(games, _f.Actions, _f.Time, _battles, picker);
+        var challenge = Challenge();
+        _f.Connection.RaiseMogChallenge(challenge);
+
+        var entry = Assert.Single(Assert.Single(menu.CreateNodes()).Children);
+        Assert.Equal(["💪 Annehmen", "📷 Mit Foto annehmen …", "Kneifen"], entry.Children.Select(c => c.Header));
+
+        entry.Child("📷 Mit Foto annehmen …").Click!();   // abgebrochen
+        Assert.Equal(1, picker.Asked);
+        Assert.DoesNotContain(_f.Connection.Calls, c => c.StartsWith("AnswerMog"));
+        Assert.Single(_battles.Open);
+
+        picker.Photo = new byte[7];
+        entry.Child("📷 Mit Foto annehmen …").Click!();
+        Assert.Contains($"AnswerMogWithImage {challenge.Id} 7", _f.Connection.Calls);
+        Assert.Empty(_battles.Open);
     }
 
     [Fact]
@@ -262,6 +333,25 @@ public sealed class MogChoreographyTests
     }
 
     [Fact]
+    public void Pause_WhileThePhotoIsChosen_NoTimeout_ThenResumeOrAccept()
+    {
+        using var c = Landed();
+        Assert.True(c.Pause());
+        _time.Advance(OverlayChoreographer.Timeout * 2);
+        Assert.Equal(OverlayPhase.Idle, c.Phase);   // wartet auf das Foto
+
+        c.Resume();   // abgebrochen: die Zeit läuft wieder
+        _time.Advance(OverlayChoreographer.Timeout);
+        Assert.True(c.TimedOut);
+
+        using var accepted = Landed();
+        Assert.True(accepted.Pause());
+        Assert.True(accepted.Respond(ResponseKind.Accept));
+        Assert.Equal("mog", accepted.Animation);
+        Assert.False(accepted.Pause());
+    }
+
+    [Fact]
     public void Decline_TheChallengerDances()
     {
         using var c = Landed();
@@ -288,5 +378,47 @@ public sealed class MogBuddyMenuTests : IDisposable
         bob.Child("💪 Mogg-Battle").Click!();
 
         Assert.Contains("ChallengeMog bob ", _f.Connection.Calls);
+    }
+
+    [Fact]
+    public void BuddyMenu_WithPhotos_OffersAvatarOrPhoto()
+    {
+        var battles = new MogBattles(_f.Connection, _f.Directory, _f.Notifier, _f.Time);
+        var picker = new FakePhotoPicker();
+        var menu = new Tray.OnlineBuddiesMenu(_f.Connection, _f.Directory, _f.Types, _f.Outgoing, _f.Mutes, _f.Actions,
+            new Messages.MessageComposer(_f.Connection, _f.Directory, new Messages.MessageSender(_f.Connection, _f.Directory, _f.Notifier)),
+            mogs: battles, photos: picker);
+
+        var mog = menu.CreateNodes().First(n => n.Header == "Bob").Child("💪 Mogg-Battle");
+        Assert.Equal(["🧍 Mit Avatar", "📷 Mit Foto …"], mog.Children.Select(c => c.Header));
+
+        mog.Child("📷 Mit Foto …").Click!();   // abgebrochen
+        Assert.DoesNotContain(_f.Connection.Calls, c => c.StartsWith("ChallengeMog"));
+
+        picker.Failure = new InvalidOperationException("Das Bild kann Coffee Buddy nicht lesen.");
+        mog.Child("📷 Mit Foto …").Click!();
+        Assert.Equal("Herausforderung nicht verschickt", _f.Notifier.Shown[^1].Title);
+
+        picker.Failure = null;
+        picker.Photo = new byte[9];
+        mog.Child("📷 Mit Foto …").Click!();
+        Assert.Contains("ChallengeMogWithImage bob  9", _f.Connection.Calls);
+
+        mog.Child("🧍 Mit Avatar").Click!();
+        Assert.Contains("ChallengeMog bob ", _f.Connection.Calls);
+    }
+}
+
+/// <summary>Statt Datei-Dialog: liefert <see cref="Photo"/> (null = abgebrochen) oder wirft <see cref="Failure"/>.</summary>
+internal sealed class FakePhotoPicker : IMogPhotoPicker
+{
+    public byte[]? Photo { get; set; }
+    public Exception? Failure { get; set; }
+    public int Asked { get; private set; }
+
+    public byte[]? Pick(System.Windows.Window? owner = null)
+    {
+        Asked++;
+        return Failure is { } failure ? throw failure : Photo;
     }
 }

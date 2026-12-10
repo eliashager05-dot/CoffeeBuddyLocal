@@ -22,6 +22,12 @@ public static class MogTexts
     /// <summary>Antworten im Overlay und im Tray-Menü.</summary>
     public const string Accept = "💪 Annehmen", Decline = "Kneifen";
 
+    /// <summary>Mit eigenem Foto statt Avatar antreten.</summary>
+    public const string AcceptWithPhoto = "📷 Mit Foto annehmen …", WithAvatar = "🧍 Mit Avatar", WithPhoto = "📷 Mit Foto …";
+
+    public const string ChallengeTip = "Jawline gegen Jawline – wer moggt wen?";
+    public const string PhotoTip = "Ein Bild vom PC wählen (am besten ein Foto von dir) – es tritt statt deines Avatars an.";
+
     /// <summary>„8,7“</summary>
     public static string Value(int tenths) => (tenths / 10.0).ToString("0.0", CultureInfo.GetCultureInfo("de-DE"));
 
@@ -36,13 +42,14 @@ public static class MogTexts
 
     /// <summary>Sprechblase beim Herausgeforderten.</summary>
     public static string Challenge(MogChallenge challenge) =>
-        string.IsNullOrWhiteSpace(challenge.Text)
+        (string.IsNullOrWhiteSpace(challenge.Text)
             ? $"{challenge.FromDisplayName} fordert dich zum {Name} heraus! Jawline gegen Jawline."
-            : $"{challenge.FromDisplayName}: {challenge.Text}\n({Name}!)";
+            : $"{challenge.FromDisplayName}: {challenge.Text}\n({Name}!)")
+        + (challenge.FromImage is null ? "" : "\n📷 Tritt mit Foto an.");
 
     /// <summary>Eintrag im Tray-Menü „Herausforderungen“.</summary>
     public static string MenuEntry(MogChallenge challenge, DateTimeOffset now) =>
-        $"💪 {challenge.FromDisplayName} – {Name} (noch {Requests.RequestTexts.Remaining(challenge.ExpiresAt - now)})";
+        $"{(challenge.FromImage is null ? "💪" : "📷")} {challenge.FromDisplayName} – {Name} (noch {Requests.RequestTexts.Remaining(challenge.ExpiresAt - now)})";
 
     public static bool IsChallenger(MogResult result, string me) =>
         string.Equals(result.ChallengerId, me, StringComparison.OrdinalIgnoreCase);

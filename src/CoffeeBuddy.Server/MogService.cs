@@ -5,7 +5,8 @@ namespace CoffeeBuddy.Server;
 
 /// <summary>
 /// Mogg-Battle zwischen zwei Buddies: der Herausgeforderte nimmt an oder kneift. Nimmt er an, vermisst der Server beide
-/// Avatare (<see cref="Mog.Measure"/>), damit beide dasselbe Ergebnis sehen. Zugestellt wird wie bei Nachrichten nur an
+/// Avatare (<see cref="Mog.Measure"/>), damit beide dasselbe Ergebnis sehen. Wer mit Foto antritt (<see cref="Images"/>),
+/// wird ohne Avatar-Boni vermessen; Fotos gehen nur mit gespielten Battles zurück. Zugestellt wird wie bei Nachrichten nur an
 /// Freie; Stummgeschaltete bekommen nichts (die Herausforderung läuft dann einfach ab). Alles nur im Speicher.
 /// </summary>
 public sealed class MogService(
@@ -28,8 +29,10 @@ public sealed class MogService(
         lock (_lock) return _open.ContainsKey(challengeId);
     }
 
-    public async Task<MogChallenge> Challenge(string from, string? target, string? text)
+    /// <param name="image">Foto statt Avatar; null = der Avatar tritt an.</param>
+    public async Task<MogChallenge> Challenge(string from, string? target, string? text, byte[]? image = null)
     {
+        CheckImage(image);
         var body = (text ?? "").Trim();
         if (body.Length > BuddyMessage.MaxTextLength)
             throw new HubException($"Die Nachricht ist zu lang (höchstens {BuddyMessage.MaxTextLength} Zeichen)");
@@ -43,7 +46,7 @@ public sealed class MogService(
             throw new HubException($"{buddy?.DisplayName ?? target} ist gerade nicht erreichbar");
 
         var challenge = new MogChallenge(Guid.NewGuid(), sender.UserId, sender.DisplayName, sender.Avatar, buddy.UserId, body,
-            now, now + Mog.Validity);
+            now, now + Mog.Validity) { FromImage = image };
         lock (_lock)
         {
             if (_open.Values.Count(o => SameUser(o.Challenge.FromUserId, sender.UserId)) >= Mog.MaxOpenPerChallenger)
@@ -65,12 +68,16 @@ public sealed class MogService(
                 throw new HubException($"{buddy.DisplayName} ist gerade nicht erreichbar");
             }
         }
-        logger.LogInformation("{From} fordert {To} zum Mogg-Battle heraus", sender.UserId, buddy.UserId);
+        logger.LogInformation("{From} fordert {To} zum Mogg-Battle heraus{Photo}", sender.UserId, buddy.UserId,
+            image is null ? "" : " (mit Foto)");
         return challenge;
     }
 
-    public async Task<MogResult> Answer(string from, Guid challengeId, bool accept)
+    /// <param name="image">Nur beim Annehmen: Foto statt Avatar; null = der Avatar tritt an.</param>
+    public async Task<MogResult> Answer(string from, Guid challengeId, bool accept, byte[]? image = null)
     {
+        if (!accept && image is not null) throw new HubException("Ein Foto gibt es nur beim Annehmen");
+        CheckImage(image);
         Open? open;
         lock (_lock)
         {
@@ -81,7 +88,7 @@ public sealed class MogService(
         }
         open.Timer.Dispose();
 
-        var result = ResultOf(open, accept ? MogEnd.Played : MogEnd.Declined);
+        var result = ResultOf(open, accept ? MogEnd.Played : MogEnd.Declined, image);
         await TellChallengerAsync(result);
         logger.LogInformation("Mogg-Battle {From} gegen {To}: {End}, es moggt {Winner}",
             result.ChallengerId, result.OpponentId, result.End, result.WinnerId ?? "-");
@@ -105,7 +112,16 @@ public sealed class MogService(
         return open;
     }
 
-    private MogResult ResultOf(Open open, MogEnd end)
+    private static void CheckImage(byte[]? image)
+    {
+        if (image is null) return;
+        if (image.Length > Images.MaxBytes)
+            throw new HubException($"Das Foto ist zu groß (höchstens {Images.MaxBytes / 1024} KB)");
+        if (!Images.IsValid(image))
+            throw new HubException("Ungültiges Foto (nur PNG, JPEG oder GIF)");
+    }
+
+    private MogResult ResultOf(Open open, MogEnd end, byte[]? opponentImage = null)
     {
         var c = open.Challenge;
         var opponent = registry.Find(c.ToUserId);
@@ -117,13 +133,18 @@ public sealed class MogService(
         {
             lock (_lock)   // Random ist nicht threadsicher
             {
-                challengerScore = Mog.Measure(challengerAvatar, _random);
-                opponentScore = Mog.Measure(opponentAvatar, _random);
+                challengerScore = Mog.Measure(c.FromImage is null ? challengerAvatar : null, _random);
+                opponentScore = Mog.Measure(opponentImage is null ? opponentAvatar : null, _random);
             }
         }
+        var played = end == MogEnd.Played;
         return new MogResult(c.Id, end,
             c.FromUserId, challenger?.DisplayName ?? c.FromDisplayName, challengerAvatar, challengerScore,
-            c.ToUserId, opponent?.DisplayName ?? c.ToUserId, opponentAvatar, opponentScore);
+            c.ToUserId, opponent?.DisplayName ?? c.ToUserId, opponentAvatar, opponentScore)
+        {
+            ChallengerImage = played ? c.FromImage : null,
+            OpponentImage = played ? opponentImage : null,
+        };
     }
 
     private async Task TellChallengerAsync(MogResult result)
