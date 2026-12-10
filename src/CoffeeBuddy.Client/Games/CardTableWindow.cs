@@ -123,6 +123,7 @@ public sealed partial class CardTableWindow : Window
         _blackjack.Children.Add(_bjHands);
         card.Children.Add(_blackjack);
         BuildGames(card);
+        if (view.Game == CardGame.Saboteur) BuildSaboteur(card);
 
         card.Children.Add(_status);
         card.Children.Add(_log);
@@ -242,6 +243,7 @@ public sealed partial class CardTableWindow : Window
         RenderBlackjack(v, myTurn);
         RenderDurak(v, myTurn);
         RenderTicTacToe(v, myTurn);
+        RenderSaboteur(v);
 
         _pile.Visibility = _pileCount.Visibility = v.Phase == TablePhase.Lobby ? Visibility.Collapsed : Visibility.Visible;
         _pileCount.Text = $"{v.DrawPile} im Stapel";
@@ -281,7 +283,7 @@ public sealed partial class CardTableWindow : Window
         if (!(myTurn && v.Hand.Count == 2)) _lastBean.IsChecked = false;
         Show(_pass, myTurn && v.HasDrawn);
         Show(_start, !_closed && v.Phase == TablePhase.Lobby && host);
-        _start.IsEnabled = CardTexts.Joined(v) >= CardRules.MinPlayers && !_busy;
+        _start.IsEnabled = CardTexts.Joined(v) >= CardRules.MinPlayersFor(v.Game) && !_busy;
         Show(_join, !_closed && invite);
         Show(_again, v.Phase == TablePhase.Finished && v.Seats.Count > 1);
         var mine = CardTexts.Hand(v, _me);
@@ -307,6 +309,14 @@ public sealed partial class CardTableWindow : Window
             if (result != 0) _sound?.Play(result > 0 ? Jingle.Happy : Jingle.Sad);
             return;
         }
+        if (v.Saboteur is { } sab)
+        {
+            if (sab.Phase == SaboteurPhase.Over && previous.Saboteur is not { Phase: SaboteurPhase.Over })
+                _sound?.Play(sab.Winner == (sab.IAmSaboteur ? SaboteurTeam.Saboteurs : SaboteurTeam.Crew) ? Jingle.Happy : Jingle.Sad);
+            else if (sab.Phase == SaboteurPhase.Meeting && previous.Saboteur is not { Phase: SaboteurPhase.Meeting })
+                _sound?.Play(Jingle.Ping);
+            return;
+        }
         if (v.TicTacToe is { RoundOver: true } t && previous.TicTacToe is not { RoundOver: true })
         {
             if (t.RoundWinnerId is { } rw) _sound?.Play(CardTexts.IsMe(rw, _me) ? Jingle.Happy : Jingle.Sad);
@@ -329,6 +339,7 @@ public sealed partial class CardTableWindow : Window
         if (!_closed && _view.TurnEndsAt is { } end && _view.Phase != TablePhase.Finished)
             text += $" ({CardTexts.Remaining(end - DateTimeOffset.UtcNow)})";
         if (!_closed) _status.Text = text;
+        UpdateSaboteurClock();
     }
 
     private void RenderSeats(CardTableView v)

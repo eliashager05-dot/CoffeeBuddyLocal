@@ -52,6 +52,7 @@ public sealed class CardTable
     public BlackjackGame? BlackjackRound => _engine as BlackjackGame;
     public DurakGame? DurakRound => _engine as DurakGame;
     public TicTacToeGame? TicTacToeRound => _engine as TicTacToeGame;
+    public SaboteurGame? SaboteurRound => _engine as SaboteurGame;
 
     public Guid Id { get; }
     public string HostId { get; }
@@ -101,8 +102,9 @@ public sealed class CardTable
     {
         if (!Same(userId, HostId)) throw new HubException("Nur wer den Tisch eröffnet hat, kann starten");
         if (Phase != TablePhase.Lobby) throw new HubException("Das Spiel läuft schon");
-        if (_seats.Count(s => s.Joined) < CardRules.MinPlayers)
-            throw new HubException($"Es braucht mindestens {CardRules.MinPlayers} Leute");
+        var min = CardRules.MinPlayersFor(Game);
+        if (_seats.Count(s => s.Joined) < min)
+            throw new HubException($"Es braucht mindestens {min} Leute");
 
         var dropped = _seats.Where(s => !s.Joined).ToList();
         _seats.RemoveAll(s => !s.Joined);
@@ -112,6 +114,7 @@ public sealed class CardTable
             {
                 CardGame.Blackjack => new BlackjackGame(_seats, _random),
                 CardGame.Durak => new DurakGame(_seats, _random),
+                CardGame.Saboteur => new SaboteurGame(_seats, _random),
                 _ => new TicTacToeGame(_seats, _random),
             };
             Phase = TablePhase.Playing;
@@ -236,6 +239,15 @@ public sealed class CardTable
         var (seat, game) = Playing<TicTacToeGame>(userId, CardGame.TicTacToe);
         game.Act(userId, cell, now);
         if (cell != TicTacToeRules.Rematch) seat.Missed = 0;
+        Sync();
+    }
+
+    /// <summary>Saboteur: laufen, Aufgaben, Sabotage, melden, Glocke, Lüftung, abstimmen, Chat.</summary>
+    public void Saboteur(string userId, SaboteurMove move, DateTimeOffset now)
+    {
+        var (_, game) = Playing<SaboteurGame>(userId, CardGame.Saboteur);
+        if (move is null || !Enum.IsDefined(move.Action)) throw new HubException("Unbekannter Zug");
+        game.Act(userId, move, now);
         Sync();
     }
 
@@ -368,9 +380,11 @@ public sealed class CardTable
             return new CardTableView(Id, HostId, Phase,
                 _seats.Select(s => new TableSeat(s.UserId, s.DisplayName, s.Avatar, s.Joined,
                     _engine?.CardCount(s.UserId) ?? 0, false, false)).ToList(),
-                CurrentId, true, null, null, 0, [], false, Phase == TablePhase.Finished ? null : Deadline, Log, WinnerId)
+                CurrentId, true, null, null, 0, [], false,
+                Phase == TablePhase.Finished || Game == CardGame.Saboteur && Phase == TablePhase.Playing ? null : Deadline, Log, WinnerId)
             {
                 Game = Game,
+                Saboteur = (_engine as SaboteurGame)?.View(userId),
                 Blackjack = (_engine as BlackjackGame)?.View(),
                 Durak = (_engine as DurakGame)?.View(userId),
                 TicTacToe = (_engine as TicTacToeGame)?.View(),

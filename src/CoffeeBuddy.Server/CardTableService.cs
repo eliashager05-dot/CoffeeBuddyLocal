@@ -120,6 +120,9 @@ public sealed class CardTableService(
     public Task TicTacToe(string from, Guid tableId, int cell) =>
         Change(tableId, (entry, now, _) => entry.Table.TicTacToe(from, cell, now));
 
+    public Task Saboteur(string from, Guid tableId, SaboteurMove move) =>
+        Change(tableId, (entry, now, _) => entry.Table.Saboteur(from, move, now));
+
     public Task Catch(string from, Guid tableId, string? target) =>
         Change(tableId, (entry, _, _) => entry.Table.Catch(from, target ?? ""));
 

@@ -408,6 +408,10 @@ public interface IBuddyHub
     Task DurakMove(Guid tableId, DurakMove move);
     /// <summary>Tic-Tac-Toe: Feld 0–8 setzen oder <see cref="TicTacToeRules.Rematch"/>.</summary>
     Task TicTacToeMove(Guid tableId, int cell);
+    /// <summary>Saboteur-Tisch eröffnen (eigene Methode, damit ältere Server verständlich ablehnen).</summary>
+    Task<CardTableView> OpenSaboteurTable(string[] invited);
+    /// <summary>Saboteur: laufen, Aufgabe, koffeinfrei machen, melden, Glocke, Lüftung, abstimmen, Chat.</summary>
+    Task SaboteurMove(Guid tableId, SaboteurMove move);
 }
 
 public interface IBuddyClient
