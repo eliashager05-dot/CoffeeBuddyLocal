@@ -201,12 +201,19 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         WithGames(() => Hub.InvokeAsync<RpsResult>(nameof(IBuddyHub.AnswerRps), challengeId, hand));
 
     /// <summary>Ein älterer Server kennt die Spiel-Methoden nicht: dann eine verständliche Meldung statt der von SignalR.</summary>
-    private static async Task<T> WithGames<T>(Func<Task<T>> call)
+    /// <remarks>
+    /// Im lokalen Netzwerk und mit Team-Code ist der Server ein anderer PC (der Gastgeber); ein älterer Gastgeber bleibt
+    /// Gastgeber, auch wenn alle anderen schon aktualisiert haben. Dann soll die Meldung sagen, wer aktualisieren muss.
+    /// </remarks>
+    private async Task<T> WithGames<T>(Func<Task<T>> call)
     {
         try { return await call(); }
         catch (Microsoft.AspNetCore.SignalR.HubException ex) when (IsUnknownMethod(ex))
         {
-            throw new InvalidOperationException(NoGamesText, ex);
+            throw new InvalidOperationException(
+                _resolveServer is null ? NoGamesText
+                : Lan.LocalNetwork.Is(Room.ServerUrl) ? NoGamesOnHostText + LanHostTip
+                : NoGamesOnHostText, ex);
         }
     }
 
@@ -215,6 +222,13 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         || ex.Message.Contains("Method does not exist", StringComparison.OrdinalIgnoreCase);
 
     internal const string NoGamesText = "Dieser Server kann noch kein Schere, Stein, Papier (er braucht eine neuere Coffee-Buddy-Version).";
+
+    internal const string NoGamesOnHostText =
+        "Der Gastgeber (ein anderer PC im Team) hat noch eine ältere Coffee-Buddy-Version ohne Schere, Stein, Papier. " +
+        "Sobald er aktualisiert und neu gestartet hat, geht’s.";
+
+    /// <summary>Nur im lokalen Netzwerk: dort kann man den eigenen (neuen) PC zum Gastgeber machen.</summary>
+    internal const string LanHostTip = " Oder schalte unter „Räume“ → „Verbindung“ „Dieser PC ist Gastgeber“ ein.";
 
     public async Task SetDisplayNameAsync(string displayName)
     {
