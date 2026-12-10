@@ -4,11 +4,11 @@ using Microsoft.Extensions.Options;
 
 namespace CoffeeBuddy.Server;
 
-/// <summary>Laufzeit-Zustand eines Raums: wer online ist, Anfragen, Nachrichten, Profile und Stumm-Liste – getrennt von allen anderen Räumen.</summary>
+/// <summary>Laufzeit-Zustand eines Raums: wer online ist, Anfragen, Nachrichten, Spiele, Profile und Stumm-Liste – getrennt von allen anderen Räumen.</summary>
 public sealed class Room
 {
     public Room(RoomRecord record, PresenceRegistry presence, ProfileStore profiles, IMuteStore mutes,
-        RequestService requests, MessageService messages)
+        RequestService requests, MessageService messages, RpsService games)
     {
         Record = record;
         Presence = presence;
@@ -16,6 +16,7 @@ public sealed class Room
         Mutes = mutes;
         Requests = requests;
         Messages = messages;
+        Games = games;
     }
 
     public RoomRecord Record { get; }
@@ -25,6 +26,8 @@ public sealed class Room
     public IMuteStore Mutes { get; }
     public RequestService Requests { get; }
     public MessageService Messages { get; }
+    /// <summary>Schere, Stein, Papier.</summary>
+    public RpsService Games { get; }
 
     /// <summary>SignalR-Gruppe aller Verbindungen im Raum.</summary>
     public static string Group(string roomId) => $"room:{roomId}";
@@ -57,7 +60,8 @@ public class RoomManager(
             var profiles = new ProfileStore(db, record.Id, time, loggers.CreateLogger<ProfileStore>());
             room = new Room(record, presence, profiles, mutes,
                 new RequestService(presence, mutes, notifier, options, time, loggers.CreateLogger<RequestService>()),
-                new MessageService(presence, mutes, notifier, time, loggers.CreateLogger<MessageService>()));
+                new MessageService(presence, mutes, notifier, time, loggers.CreateLogger<MessageService>()),
+                new RpsService(presence, mutes, notifier, time, loggers.CreateLogger<RpsService>()));
             _rooms[record.Id] = room;
             return room;
         }

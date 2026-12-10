@@ -40,6 +40,8 @@ public sealed class FakeNotifier : IRequestNotifier
             Add(nameof(LaterConfirmed), requestId, at, withId);
         public Task Reminder(Guid requestId, string withId, string typeId) => Add(nameof(Reminder), requestId, withId, typeId);
         public Task ReceiveMessage(BuddyMessage message) => Add(nameof(ReceiveMessage), message);
+        public Task ReceiveRpsChallenge(RpsChallenge challenge) => Add(nameof(ReceiveRpsChallenge), challenge);
+        public Task ReceiveRpsResult(RpsResult result) => Add(nameof(ReceiveRpsResult), result);
     }
 }
 

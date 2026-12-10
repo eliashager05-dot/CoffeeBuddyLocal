@@ -43,6 +43,7 @@ Wer gerade im Meeting ist, wird nicht gestört.
 - 🎨 **Avatar-Editor** – Frisuren, Bärte, Brillen, Hüte, Kleidung und Accessoires in beliebigen Farben.
 - 💃 **Emotes** – Winken, Freuen, Enttäuscht, Salto, Karate, Tanzen … und ein gut verstecktes Easter Egg.
 - 💬 **Nachrichten mit Emotion** – kurze Grüße an bestimmte Buddies, vom Avatar überbracht; auf Wunsch mit GIF oder einem Bild vom eigenen PC (Datei wählen, Strg+V oder hineinziehen).
+- ✂️ **Schere, Stein, Papier** – im Tray-Menü beim Namen eines Buddies „Schere, Stein, Papier …“ wählen, eigene Hand festlegen und optional eine Nachricht dazuschreiben. Beim anderen läuft dein Avatar mit der Herausforderung herein; wer wählt, sieht sofort das Ergebnis (der Verlierer-Avatar ist traurig, der Gewinner tanzt) und kann Revanche fordern. Die Hand des Herausforderers kennt nur der Server, bis beide gewählt haben. Verpasste Herausforderungen stehen 3 Minuten lang im Tray-Menü unter „Herausforderungen“.
 - 🔕 **Meeting-Erkennung** – Mikrofon, Kamera, Präsentationsmodus und „Nicht stören“ halten Anfragen zurück; dazu manueller Status.
 - 🛡️ **Spam-Schutz** – Cooldown pro Absender, einzelne Personen stummschalten.
 - 🔊 **8-Bit-Sounds** – erzeugt von einem kleinen Chiptune-Synth, abschaltbar.

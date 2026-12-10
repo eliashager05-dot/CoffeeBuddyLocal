@@ -22,6 +22,10 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
     private readonly SoundService? _sound;
     private readonly Tray.ITrayNotifier _notifier;
     private readonly Messages.MessageComposer? _composer;
+    private readonly Games.RpsGames? _games;
+    private readonly Games.RpsComposer? _rps;
+    /// <summary>Im Overlay beantwortete Herausforderungen, solange ihr Fenster offen ist (sie sind dann nicht mehr in <see cref="Games.RpsGames"/>).</summary>
+    private readonly HashSet<Guid> _answering = [];
     private OverlayWindow? _window;
 
     public OverlayRequestPresenter(
@@ -34,8 +38,12 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
         ILogger<OverlayRequestPresenter> logger,
         Tray.ITrayNotifier notifier,
         SoundService? sound = null,
-        Messages.MessageComposer? composer = null)
+        Messages.MessageComposer? composer = null,
+        Games.RpsGames? games = null,
+        Games.RpsComposer? rps = null)
     {
+        _games = games;
+        _rps = rps;
         _notifier = notifier;
         _composer = composer;
         _sound = sound;
@@ -47,7 +55,30 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
         _logger = logger;
         _queue = new OverlayQueue(item => OnUi(() => Show(item)), StillOpen);
         connection.RequestWithdrawn += id => OnUi(() => EndIfGone(id));
-        incoming.Changed += () => OnUi(() => { if (_window?.Item is { IsLocal: false } item) EndIfGone(item.Request.Id); });
+        incoming.Changed += () => OnUi(() => { if (_window?.Item is { IsLocal: false, Mode: OverlayMode.Request } item) EndIfGone(item.Request.Id); });
+        if (games is not null) games.Changed += () => OnUi(EndAnsweredChallenges);
+    }
+
+    /// <summary>Herausforderung als Avatar-Overlay mit Hand-Buttons.</summary>
+    public void PresentChallenge(RpsChallenge challenge) =>
+        _queue.Enqueue(OverlayItem.ForChallenge(RequestOf(challenge), Games.RpsTexts.Challenge(challenge)));
+
+    /// <summary>Debug: Herausforderung, die nur lokal existiert; die Hand des Herausforderers wird ausgelost.</summary>
+    public void PresentChallengeLocal(RpsChallenge challenge) =>
+        _queue.Enqueue(OverlayItem.ForChallenge(RequestOf(challenge), Games.RpsTexts.Challenge(challenge), isLocal: true));
+
+    private static BuddyRequest RequestOf(RpsChallenge c) =>
+        new(c.Id, "none", c.FromUserId, c.FromDisplayName, c.FromAvatar, c.At, c.ExpiresAt);
+
+    /// <summary>Anderweitig (Tray-Menü) beantwortete oder abgelaufene Herausforderungen: wartend → streichen, gezeigt → hinaus.</summary>
+    private void EndAnsweredChallenges()
+    {
+        if (_games is null) return;
+        foreach (var item in _queue.Waiting.Where(i => i is { Mode: OverlayMode.Challenge, IsLocal: false }))
+            if (_games.Find(item.Request.Id) is null) _queue.Remove(item.Key);
+        if (_window?.Item is { Mode: OverlayMode.Challenge, IsLocal: false } shown
+            && !_answering.Contains(shown.Request.Id) && _games.Find(shown.Request.Id) is null)
+            _window.Withdraw();
     }
 
     public void Present(BuddyRequest request) => _queue.Enqueue(new OverlayItem(request));
@@ -59,8 +90,12 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
     public void PresentLocal(BuddyRequest request, ResponseKind? demoResponse = null) =>
         _queue.Enqueue(new OverlayItem(request, IsLocal: true, demoResponse));
 
-    private bool StillOpen(OverlayItem item) =>
-        item.IsLocal || item.Mode != OverlayMode.Request || (_incoming.Find(item.Request.Id) is { } r && _time.GetUtcNow() < r.ExpiresAt);
+    private bool StillOpen(OverlayItem item) => item.IsLocal || item.Mode switch
+    {
+        OverlayMode.Request => _incoming.Find(item.Request.Id) is { } r && _time.GetUtcNow() < r.ExpiresAt,
+        OverlayMode.Challenge => _games?.Find(item.Request.Id) is not null,
+        _ => true,
+    };
 
     /// <summary>Nicht mehr offen: wartend → streichen, gerade gezeigt → hinauslaufen.</summary>
     private void EndIfGone(Guid requestId)
@@ -83,9 +118,16 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
             var window = new OverlayWindow(item, request.FromAvatar?.Sanitize() ?? new AvatarRecipe(),
                 item.Text ?? TrayNotificationPresenter.Text(request, _types), _time, _sound);
             window.Responded += (kind, minutes) => OnResponded(item, kind, minutes);
-            window.ReplyRequested += () => _composer?.Reply(item.Request.FromUserId, item.Emotion ?? Emotion.Happy, item.Text);
+            window.HandChosen += hand => _ = OnHandChosenAsync(window, item, hand);
+            window.ReplyRequested += () =>
+            {
+                if (item.OnReply is { } reply) reply();
+                else if (item.Mode == OverlayMode.Challenge) _rps?.Challenge(item.Request.FromUserId);
+                else _composer?.Reply(item.Request.FromUserId, item.Emotion ?? Emotion.Happy, item.Text);
+            };
             window.Closed += (_, _) =>
             {
+                _answering.Remove(item.Request.Id);
                 _window = null;
                 _queue.CurrentDone();
             };
@@ -102,8 +144,47 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
         }
     }
 
+    /// <summary>Herausforderung im Overlay beantwortet: Ergebnis vom Server holen und in derselben Blase zeigen.</summary>
+    private async Task OnHandChosenAsync(OverlayWindow window, OverlayItem item, RpsHand? hand)
+    {
+        var id = item.Request.Id;
+        if (item.IsLocal)
+        {
+            if (hand is { } mine)
+            {
+                var (text, emotion) = LocalResult(item, mine);
+                window.ShowResult(text, emotion);
+            }
+            return;
+        }
+        if (_games is null) return;
+        _answering.Add(id);
+        try
+        {
+            var result = await _games.AnswerAsync(id, hand, announce: false);
+            if (hand is not null) window.ShowResult(Games.RpsTexts.Result(result, _games.Me), Games.RpsTexts.OtherEmotion(result, _games.Me));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Antwort auf Herausforderung fehlgeschlagen");
+            window.Withdraw();
+            _notifier.Notify("Antwort nicht verschickt", RequestTexts.Error(ex));
+        }
+    }
+
+    /// <summary>Debug: der Herausforderer wählt zufällig.</summary>
+    private static (string Text, Emotion Emotion) LocalResult(OverlayItem item, RpsHand mine)
+    {
+        var theirs = Games.RpsTexts.All[Random.Shared.Next(Games.RpsTexts.All.Count)];
+        var r = item.Request;
+        var result = new RpsResult(r.Id, RpsEnd.Played, r.FromUserId, r.FromDisplayName, r.FromAvatar, theirs,
+            "me", "Ich", null, mine);
+        return (Games.RpsTexts.Result(result, "me"), Games.RpsTexts.OtherEmotion(result, "me"));
+    }
+
     private void OnResponded(OverlayItem item, ResponseKind kind, int? laterMinutes)
     {
+        if (item.Mode == OverlayMode.Challenge) return; // läuft über HandChosen
         if (item.IsLocal)
         {
             _logger.LogInformation("Test-Anfrage beantwortet: {Kind} {Minutes}", kind, laterMinutes);

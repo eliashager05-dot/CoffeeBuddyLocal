@@ -2,8 +2,11 @@ using CoffeeBuddy.Shared;
 
 namespace CoffeeBuddy.Client.Overlay;
 
-/// <summary>Art eines Auftritts: eingehende Anfrage mit Antwort-Buttons, Reaktion auf eine Antwort oder Erinnerung.</summary>
-public enum OverlayMode { Request, Reaction, Reminder, Message }
+/// <summary>
+/// Art eines Auftritts: eingehende Anfrage mit Antwort-Buttons, Reaktion auf eine Antwort, Erinnerung, Nachricht oder
+/// Herausforderung zu Schere, Stein, Papier (Hand-Buttons, danach das Ergebnis in derselben Blase).
+/// </summary>
+public enum OverlayMode { Request, Reaction, Reminder, Message, Challenge }
 
 /// <summary>Ein Auftritt im Overlay.</summary>
 /// <param name="Request">Bei Reaktion und Erinnerung: die Anfrage aus Sicht der anderen Person (Absender = wer erscheint).</param>
@@ -40,6 +43,16 @@ public sealed record OverlayItem(BuddyRequest Request, bool IsLocal = false, Res
 
     public static OverlayItem ForReminder(BuddyRequest request, string text) =>
         new(request) { Mode = OverlayMode.Reminder, Text = text, Key = Guid.NewGuid() };
+
+    /// <param name="request">Id = Id der Herausforderung; Absender = Herausforderer.</param>
+    public static OverlayItem ForChallenge(BuddyRequest request, string text, bool isLocal = false) =>
+        new(request, isLocal) { Mode = OverlayMode.Challenge, Text = text };
+
+    /// <summary>Beschriftung des „Antworten“-Buttons (z. B. „Revanche“); null = „Antworten“.</summary>
+    public string? ReplyLabel { get; init; }
+
+    /// <summary>Was „Antworten“ tut; null = Nachrichten-Dialog an den Absender.</summary>
+    public Action? OnReply { get; init; }
 }
 
 /// <summary>

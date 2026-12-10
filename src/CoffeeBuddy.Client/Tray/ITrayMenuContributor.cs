@@ -23,6 +23,7 @@ public static class TrayMenuOrder
     public const int Buddies = 100;
     public const int SendToAll = 150;
     public const int OpenRequests = 200;
+    public const int OpenChallenges = 210;
     public const int ResponsePanel = 250;
 
     /// <summary>Abschnitt 500–599: alles im Untermenü „Einstellungen“.</summary>

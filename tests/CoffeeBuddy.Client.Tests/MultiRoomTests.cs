@@ -127,6 +127,50 @@ public sealed class MultiRoomTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Rps_AcrossRooms_AnswerGoesBackThroughTheRightRoom()
+    {
+        var challenges = new List<RpsChallenge>();
+        var results = new List<RpsResult>();
+        _carol.Connection.RpsChallengeReceived += c => { lock (challenges) challenges.Add(c); };
+        _alice.Connection.RpsResultReceived += r => { lock (results) results.Add(r); };
+
+        // Carol ist nur in Y: die Herausforderung geht über Alices Verbindung zu Y.
+        var sent = await _alice.Connection.ChallengeRpsAsync("carol", RpsHand.Paper, "Na?");
+        await Until(() => { lock (challenges) return challenges.Count == 1; }, "Carol ist herausgefordert");
+        Assert.Equal(sent.Id, challenges[0].Id);
+        Assert.Equal("Na?", challenges[0].Text);
+
+        var answer = await _carol.Connection.AnswerRpsAsync(sent.Id, RpsHand.Scissors);
+        Assert.Equal("carol", answer.WinnerId);
+
+        await Until(() => { lock (results) return results.Count == 1; }, "Alice kennt das Ergebnis");
+        Assert.Equal(RpsHand.Scissors, results[0].OpponentHand);
+    }
+
+    [Fact]
+    public async Task Rps_SameServerRoomTwice_ArrivesOnce()
+    {
+        var url = _server.Server.BaseAddress.ToString();
+        await using var erin = await User.Start(this, "erin", lobby: true, new SavedRoom(url, LegacyKey, "Team"));
+        await using var frank = await User.Start(this, "frank", lobby: true, new SavedRoom(url, LegacyKey, "Team"));
+        await Until(() => Online(frank).Contains("erin"), "Frank sieht Erin");
+
+        var challenges = new List<Guid>();
+        var results = new List<Guid>();
+        erin.Connection.RpsChallengeReceived += c => { lock (challenges) challenges.Add(c.Id); };
+        frank.Connection.RpsResultReceived += r => { lock (results) results.Add(r.ChallengeId); };
+
+        var sent = await frank.Connection.ChallengeRpsAsync("erin", RpsHand.Rock, "");
+        await Until(() => { lock (challenges) return challenges.Count >= 1; }, "Erin ist herausgefordert");
+        await erin.Connection.AnswerRpsAsync(sent.Id, null);
+        await Until(() => { lock (results) return results.Count >= 1; }, "Frank weiß, dass Erin ablehnt");
+
+        await Task.Delay(300);
+        lock (challenges) Assert.Single(challenges);
+        lock (results) Assert.Single(results);
+    }
+
+    [Fact]
     public async Task LeavingARoom_Live_HidesItsBuddies()
     {
         _alice.Settings.SetActive(_y, false);

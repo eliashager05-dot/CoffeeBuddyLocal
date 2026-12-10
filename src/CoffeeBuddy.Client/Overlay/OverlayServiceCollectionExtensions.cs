@@ -17,6 +17,7 @@ public static class OverlayServiceCollectionExtensions
         services.AddSingleton<ResponseReactionPresenter>();
         services.Replace(ServiceDescriptor.Singleton<IReminderPresenter>(sp => sp.GetRequiredService<ResponseReactionPresenter>()));
         services.Replace(ServiceDescriptor.Singleton<Messages.IMessagePresenter>(sp => sp.GetRequiredService<ResponseReactionPresenter>()));
+        services.Replace(ServiceDescriptor.Singleton<Games.IRpsPresenter>(sp => sp.GetRequiredService<ResponseReactionPresenter>()));
 #if DEBUG
         services.AddSingleton<Tray.ITrayMenuContributor, OverlayDebugMenu>();
 #endif

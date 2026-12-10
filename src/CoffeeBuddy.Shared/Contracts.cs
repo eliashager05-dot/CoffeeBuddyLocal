@@ -85,6 +85,61 @@ public record BuddyMessage(
     public const int MaxTextLength = 140;
 }
 
+/// <summary>Hand bei Schere, Stein, Papier.</summary>
+public enum RpsHand { Rock, Paper, Scissors }
+
+/// <summary>Wie eine Herausforderung endete.</summary>
+public enum RpsEnd { Played, Declined, Expired }
+
+/// <summary>
+/// Herausforderung zu Schere, Stein, Papier, wie sie der Herausgeforderte bekommt: ohne die Hand des Herausforderers,
+/// die kennt nur der Server, bis beide gewählt haben.
+/// </summary>
+public record RpsChallenge(
+    Guid Id,
+    string FromUserId,
+    string FromDisplayName,
+    AvatarRecipe? FromAvatar,
+    string ToUserId,
+    string Text,
+    DateTimeOffset At,
+    DateTimeOffset ExpiresAt);
+
+/// <summary>Ausgang einer Herausforderung; geht an den Herausforderer, der Herausgeforderte bekommt ihn als Antwort.</summary>
+/// <param name="OpponentHand">null, wenn abgelehnt oder abgelaufen.</param>
+public record RpsResult(
+    Guid ChallengeId,
+    RpsEnd End,
+    string ChallengerId,
+    string ChallengerDisplayName,
+    AvatarRecipe? ChallengerAvatar,
+    RpsHand ChallengerHand,
+    string OpponentId,
+    string OpponentDisplayName,
+    AvatarRecipe? OpponentAvatar,
+    RpsHand? OpponentHand)
+{
+    /// <summary>Wer gewonnen hat; null bei Unentschieden oder wenn nicht gespielt wurde.</summary>
+    public string? WinnerId => OpponentHand is not { } other ? null
+        : Rps.Beats(ChallengerHand, other) ? ChallengerId
+        : Rps.Beats(other, ChallengerHand) ? OpponentId
+        : null;
+}
+
+/// <summary>Regeln von Schere, Stein, Papier.</summary>
+public static class Rps
+{
+    /// <summary>So lange kann der Herausgeforderte antworten.</summary>
+    public static readonly TimeSpan Validity = TimeSpan.FromMinutes(3);
+
+    /// <summary>Offene Herausforderungen je Herausforderer, damit niemand mit Herausforderungen flutet.</summary>
+    public const int MaxOpenPerChallenger = 5;
+
+    /// <summary>Stein schlägt Schere, Schere schlägt Papier, Papier schlägt Stein.</summary>
+    public static bool Beats(RpsHand a, RpsHand b) =>
+        (a, b) is (RpsHand.Rock, RpsHand.Scissors) or (RpsHand.Scissors, RpsHand.Paper) or (RpsHand.Paper, RpsHand.Rock);
+}
+
 /// <summary>GIF aus der Giphy-Suche; Bilder kommen immer direkt von Giphy, verschickt wird nur die Id.</summary>
 public record GifInfo(string Id, string Title);
 
@@ -191,6 +246,14 @@ public interface IBuddyHub
     Task<int> GetImageLimit();
     /// <summary>GIF-Suche über Giphy; leere Suche = gerade beliebte. Fehler, wenn der Server keinen Giphy-Key hat.</summary>
     Task<IReadOnlyList<GifInfo>> SearchGifs(string query);
+    /// <summary>
+    /// Fordert einen Buddy zu Schere, Stein, Papier heraus; die eigene Hand ist schon gewählt. Wirft, wenn er gerade nicht
+    /// erreichbar ist. Das Ergebnis kommt später über <see cref="IBuddyClient.ReceiveRpsResult"/>.
+    /// </summary>
+    /// <param name="text">Optionale Nachricht dazu, höchstens <see cref="BuddyMessage.MaxTextLength"/> Zeichen.</param>
+    Task<RpsChallenge> ChallengeRps(string target, RpsHand hand, string text);
+    /// <summary>Herausforderung annehmen (mit Hand) oder ablehnen (null); liefert den Ausgang.</summary>
+    Task<RpsResult> AnswerRps(Guid challengeId, RpsHand? hand);
 }
 
 public interface IBuddyClient
@@ -203,4 +266,7 @@ public interface IBuddyClient
     Task LaterConfirmed(Guid requestId, DateTimeOffset at, string withId);
     Task Reminder(Guid requestId, string withId, string typeId);
     Task ReceiveMessage(BuddyMessage message);
+    Task ReceiveRpsChallenge(RpsChallenge challenge);
+    /// <summary>An den Herausforderer: gespielt, abgelehnt oder abgelaufen.</summary>
+    Task ReceiveRpsResult(RpsResult result);
 }

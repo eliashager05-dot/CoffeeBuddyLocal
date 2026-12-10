@@ -85,6 +85,8 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         hub.On<Guid, DateTimeOffset, string>(nameof(IBuddyClient.LaterConfirmed), (id, at, with) => LaterConfirmed?.Invoke(id, at, with));
         hub.On<Guid, string, string>(nameof(IBuddyClient.Reminder), (id, with, type) => Reminder?.Invoke(id, with, type));
         hub.On<BuddyMessage>(nameof(IBuddyClient.ReceiveMessage), m => MessageReceived?.Invoke(m));
+        hub.On<RpsChallenge>(nameof(IBuddyClient.ReceiveRpsChallenge), c => RpsChallengeReceived?.Invoke(c));
+        hub.On<RpsResult>(nameof(IBuddyClient.ReceiveRpsResult), r => RpsResultReceived?.Invoke(r));
 
         hub.Reconnecting += _ => { SetStatus(ConnectionStatus.Connecting); return Task.CompletedTask; };
         hub.Reconnected += async _ => await JoinAsync();
@@ -132,6 +134,8 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     public event Action<Guid, DateTimeOffset, string>? LaterConfirmed;
     public event Action<Guid, string, string>? Reminder;
     public event Action<BuddyMessage>? MessageReceived;
+    public event Action<RpsChallenge>? RpsChallengeReceived;
+    public event Action<RpsResult>? RpsResultReceived;
 
     /// <summary>Direkter Zugriff auf Hub-Methoden für Features (z. B. <c>InvokeAsync&lt;string&gt;("Ping")</c>).</summary>
     public HubConnection Hub => _hub ?? throw new InvalidOperationException("Nicht verbunden");
@@ -189,6 +193,28 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
 
     public Task<IReadOnlyList<GifInfo>> SearchGifsAsync(string query) =>
         Hub.InvokeAsync<IReadOnlyList<GifInfo>>(nameof(IBuddyHub.SearchGifs), query);
+
+    public Task<RpsChallenge> ChallengeRpsAsync(string target, RpsHand hand, string text) =>
+        WithGames(() => Hub.InvokeAsync<RpsChallenge>(nameof(IBuddyHub.ChallengeRps), target, hand, text));
+
+    public Task<RpsResult> AnswerRpsAsync(Guid challengeId, RpsHand? hand) =>
+        WithGames(() => Hub.InvokeAsync<RpsResult>(nameof(IBuddyHub.AnswerRps), challengeId, hand));
+
+    /// <summary>Ein älterer Server kennt die Spiel-Methoden nicht: dann eine verständliche Meldung statt der von SignalR.</summary>
+    private static async Task<T> WithGames<T>(Func<Task<T>> call)
+    {
+        try { return await call(); }
+        catch (Microsoft.AspNetCore.SignalR.HubException ex) when (IsUnknownMethod(ex))
+        {
+            throw new InvalidOperationException(NoGamesText, ex);
+        }
+    }
+
+    internal static bool IsUnknownMethod(Exception ex) =>
+        ex.Message.Contains("Unknown hub method", StringComparison.OrdinalIgnoreCase)
+        || ex.Message.Contains("Method does not exist", StringComparison.OrdinalIgnoreCase);
+
+    internal const string NoGamesText = "Dieser Server kann noch kein Schere, Stein, Papier (er braucht eine neuere Coffee-Buddy-Version).";
 
     public async Task SetDisplayNameAsync(string displayName)
     {

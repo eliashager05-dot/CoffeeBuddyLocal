@@ -62,6 +62,20 @@ public partial class OverlayWindow : Window
             Height += GifHeight; // Platz für das GIF über der Blase
             _ = ShowGifAsync(gifId);
         }
+        foreach (var hand in Games.RpsTexts.All)
+        {
+            // Symbol über dem Namen: so passen drei Hände und „Nein“ neben den Avatar.
+            var content = new StackPanel();
+            content.Children.Add(new TextBlock { Text = Games.RpsTexts.Symbol(hand), FontSize = 18, HorizontalAlignment = HorizontalAlignment.Center });
+            content.Children.Add(new TextBlock { Text = Games.RpsTexts.Label(hand), FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center });
+            var button = new Button
+            {
+                Content = content, Tag = hand, Style = (Style)FindResource("AcceptButton"), Padding = new Thickness(6, 2, 6, 2),
+                ToolTip = $"{Games.RpsTexts.Label(hand)} nehmen",
+            };
+            button.Click += OnHandClick;
+            ChallengeButtons.Children.Insert(ChallengeButtons.Children.Count - 1, button);
+        }
         foreach (var minutes in IncomingRequestStore.LaterChoices)
         {
             var button = new Button { Content = $"{minutes} Min.", Tag = minutes, Style = (Style)FindResource("PixelButton") };
@@ -86,8 +100,11 @@ public partial class OverlayWindow : Window
     /// <summary>Klick auf eine Antwort (UI-Thread). Bei „Später“ mit Minuten.</summary>
     public event Action<ResponseKind, int?>? Responded;
 
-    /// <summary>Klick auf „Antworten“ bei einer Nachricht (UI-Thread).</summary>
+    /// <summary>Klick auf „Antworten“ bei einer Nachricht bzw. „Revanche“ nach einer Herausforderung (UI-Thread).</summary>
     public event Action? ReplyRequested;
+
+    /// <summary>Herausforderung: Hand gewählt oder abgelehnt (null). Danach wartet der Avatar auf <see cref="ShowResult"/> (UI-Thread).</summary>
+    public event Action<RpsHand?>? HandChosen;
 
     public OverlayItem Item => _item;
 
@@ -202,7 +219,9 @@ public partial class OverlayWindow : Window
         _bubbleShown = true;
         AnswerButtons.Visibility = _item.Mode == OverlayMode.Request ? Visibility.Visible : Visibility.Collapsed;
         LaterButtons.Visibility = Visibility.Collapsed;
+        ChallengeButtons.Visibility = _item.Mode == OverlayMode.Challenge && _choreographer?.Resolved != true ? Visibility.Visible : Visibility.Collapsed;
         ReminderButtons.Visibility = _item.Mode is OverlayMode.Reminder or OverlayMode.Message ? Visibility.Visible : Visibility.Collapsed;
+        ReplyButton.Content = _item.ReplyLabel ?? "Antworten";
         ReplyButton.Visibility = _item.Mode == OverlayMode.Message && !_item.IsLocal ? Visibility.Visible : Visibility.Collapsed;
         Bubble.Visibility = Visibility.Visible;
         var pop = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320))
@@ -246,9 +265,42 @@ public partial class OverlayWindow : Window
 
     internal void Reply()
     {
-        if (_item.Mode != OverlayMode.Message) return;
+        if (_item.Mode != OverlayMode.Message && !(_item.Mode == OverlayMode.Challenge && _choreographer?.Resolved == true)) return;
         _choreographer?.Dismiss();
         ReplyRequested?.Invoke();
+    }
+
+    private void OnHandClick(object sender, RoutedEventArgs e) => Choose((RpsHand)((Button)sender).Tag);
+
+    private void OnChallengeDeclineClick(object sender, RoutedEventArgs e) => Choose(null);
+
+    /// <summary>Herausforderung beantworten wie über die Buttons (Tests). null = ablehnen.</summary>
+    internal void Choose(RpsHand? hand)
+    {
+        if (_item.Mode != OverlayMode.Challenge || _choreographer is not { } c) return;
+        if (hand is null)
+        {
+            if (c.Respond(ResponseKind.Decline)) HandChosen?.Invoke(null);
+            return;
+        }
+        if (!c.Hold()) return;
+        ChallengeButtons.Visibility = Visibility.Collapsed;
+        BubbleText.Text = $"Du: {Games.RpsTexts.Button(hand.Value)} … und {_item.Request.FromDisplayName}?";
+        HandChosen?.Invoke(hand);
+    }
+
+    /// <summary>
+    /// Herausforderung entschieden: Ergebnis in die Blase, der Avatar spielt <paramref name="emotion"/>,
+    /// dazu „Revanche“ und „OK“.
+    /// </summary>
+    public void ShowResult(string text, Emotion emotion)
+    {
+        if (_item.Mode != OverlayMode.Challenge || _choreographer?.Resolve(emotion) != true) return;
+        BubbleText.Text = text;
+        ChallengeButtons.Visibility = Visibility.Collapsed;
+        ReminderButtons.Visibility = Visibility.Visible;
+        ReplyButton.Content = _item.ReplyLabel ?? "Revanche";
+        ReplyButton.Visibility = _item.IsLocal ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnLaterClick(object sender, RoutedEventArgs e)

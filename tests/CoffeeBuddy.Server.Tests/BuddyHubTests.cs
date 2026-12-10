@@ -170,6 +170,34 @@ public class BuddyHubTests(HubFactory factory) : IClassFixture<HubFactory>
     }
 
     [Fact]
+    public async Task ChallengeRps_ReachesOpponent_AndResultReachesChallenger()
+    {
+        await using var alice = Connect();
+        await using var bob = Connect();
+        var challenged = new TaskCompletionSource<RpsChallenge>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var decided = new TaskCompletionSource<RpsResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bob.On<RpsChallenge>(nameof(IBuddyClient.ReceiveRpsChallenge), c => challenged.TrySetResult(c));
+        alice.On<RpsResult>(nameof(IBuddyClient.ReceiveRpsResult), r => decided.TrySetResult(r));
+        await alice.StartAsync();
+        await bob.StartAsync();
+        await alice.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("alice-g", "Alice"));
+        await bob.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("bob-g", "Bob"));
+
+        var sent = await alice.InvokeAsync<RpsChallenge>(nameof(IBuddyHub.ChallengeRps), "bob-g", RpsHand.Scissors, "Revanche?");
+        var challenge = await challenged.Task.WaitAsync(Timeout);
+        Assert.Equal(sent.Id, challenge.Id);
+        Assert.Equal("Revanche?", challenge.Text);
+
+        var answer = await bob.InvokeAsync<RpsResult>(nameof(IBuddyHub.AnswerRps), challenge.Id, (RpsHand?)RpsHand.Rock);
+        Assert.Equal("bob-g", answer.WinnerId);
+
+        var result = await decided.Task.WaitAsync(Timeout);
+        Assert.Equal(RpsEnd.Played, result.End);
+        Assert.Equal(RpsHand.Scissors, result.ChallengerHand);
+        Assert.Equal(RpsHand.Rock, result.OpponentHand);
+    }
+
+    [Fact]
     public async Task SendRequest_ReachesRecipient_AndResponseReachesSender()
     {
         await using var alice = Connect();

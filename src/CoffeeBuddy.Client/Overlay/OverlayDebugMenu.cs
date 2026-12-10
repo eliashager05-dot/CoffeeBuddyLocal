@@ -37,6 +37,7 @@ public sealed class OverlayDebugMenu(
                         new("Easter Egg (Wirbelsturm)") { Click = () => messages.PresentMessage(TestMessage(Emotion.Happy, "Jump up, whip back, kick around and spin!")) },
                     ],
                 },
+                new($"Test: {Games.RpsTexts.Name}") { Click = () => presenter.PresentChallengeLocal(TestChallenge()) },
                 new("Alle Animationen abspielen") { Click = PlayAll },
             ],
         },
@@ -56,6 +57,15 @@ public sealed class OverlayDebugMenu(
         var me = connection.Me;
         var avatar = directory.Buddies.FirstOrDefault(b => string.Equals(b.UserId, me.UserId, StringComparison.OrdinalIgnoreCase))?.Avatar;
         return new BuddyMessage(Guid.NewGuid(), me.UserId, me.DisplayName, avatar, emotion, text, time.GetUtcNow());
+    }
+
+    /// <summary>Herausforderung von mir selbst; die Gegenhand wird beim Antworten ausgelost.</summary>
+    private RpsChallenge TestChallenge()
+    {
+        var me = connection.Me;
+        var now = time.GetUtcNow();
+        return new RpsChallenge(Guid.NewGuid(), me.UserId, me.DisplayName, directory.AvatarOf(me.UserId), me.UserId,
+            "Traust du dich?", now, now + Rps.Validity);
     }
 
     /// <summary>Lokale Anfrage von mir selbst, mit meinem Avatar-Rezept (sofern der Server es kennt).</summary>
