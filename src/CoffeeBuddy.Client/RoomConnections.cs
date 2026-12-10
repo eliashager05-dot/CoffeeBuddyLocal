@@ -52,7 +52,7 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     /// aus dem alten Team-Schlüssel) – dann kommt jede Nachricht über beide Verbindungen.
     /// </summary>
     private readonly Dictionary<Guid, DateTimeOffset> _seenMessages = new();
-    /// <summary>Herausforderung zu Schere, Stein, Papier → Raum, aus dem sie kam (dorthin geht die Antwort).</summary>
+    /// <summary>Herausforderung (Schere, Stein, Papier oder Mogg-Battle) → Raum, aus dem sie kam (dorthin geht die Antwort).</summary>
     private readonly Dictionary<Guid, (Member Member, DateTimeOffset At)> _games = new();
     private volatile Profile _me;
     private PresenceState? _presence;
@@ -103,6 +103,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     public event Action<BuddyMessage>? MessageReceived;
     public event Action<RpsChallenge>? RpsChallengeReceived;
     public event Action<RpsResult>? RpsResultReceived;
+    public event Action<MogChallenge>? MogChallengeReceived;
+    public event Action<MogResult>? MogResultReceived;
 
     /// <summary>Ein Raum wurde betreten, verlassen oder hat seinen Zustand geändert.</summary>
     public event Action? RoomsChanged;
@@ -229,18 +231,21 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
         connection.LaterConfirmed += (id, at, with) => Route(m, id, x => LaterConfirmed?.Invoke(x, at, with));
         connection.Reminder += (id, with, type) => Route(m, id, x => Reminder?.Invoke(x, with, type));
         connection.MessageReceived += msg => { if (IsMember(m) && FirstTime(msg.Id)) MessageReceived?.Invoke(msg); };
-        connection.RpsChallengeReceived += c =>
-        {
-            if (!IsMember(m)) return;
-            lock (_lock)
-            {
-                // Derselbe Raum über zwei Verbindungen: nur einmal zeigen, geantwortet wird über die erste.
-                if (!_games.TryAdd(c.Id, (m, DateTimeOffset.UtcNow))) return;
-            }
-            RpsChallengeReceived?.Invoke(c);
-        };
+        connection.RpsChallengeReceived += c => { if (FirstChallenge(m, c.Id)) RpsChallengeReceived?.Invoke(c); };
         connection.RpsResultReceived += r => { if (IsMember(m) && FirstTime(r.ChallengeId)) RpsResultReceived?.Invoke(r); };
+        connection.MogChallengeReceived += c => { if (FirstChallenge(m, c.Id)) MogChallengeReceived?.Invoke(c); };
+        connection.MogResultReceived += r => { if (IsMember(m) && FirstTime(r.ChallengeId)) MogResultReceived?.Invoke(r); };
         return m;
+    }
+
+    /// <summary>
+    /// Herausforderung (Schere, Stein, Papier oder Mogg-Battle) merken, damit die Antwort in ihren Raum geht.
+    /// Derselbe Raum über zwei Verbindungen: nur einmal zeigen, geantwortet wird über die erste.
+    /// </summary>
+    private bool FirstChallenge(Member m, Guid challengeId)
+    {
+        if (!IsMember(m)) return false;
+        lock (_lock) return _games.TryAdd(challengeId, (m, DateTimeOffset.UtcNow));
     }
 
     /// <summary>Jede Nachricht (bzw. jedes Spielergebnis) nur einmal weiterreichen (siehe <see cref="_seenMessages"/>).</summary>
@@ -572,14 +577,24 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
         Plan([target])[0].Member.Connection.ChallengeRpsAsync(target, hand, text);
 
     /// <summary>In den Raum, aus dem die Herausforderung kam.</summary>
-    public Task<RpsResult> AnswerRpsAsync(Guid challengeId, RpsHand? hand)
+    public Task<RpsResult> AnswerRpsAsync(Guid challengeId, RpsHand? hand) => RoomOf(challengeId).AnswerRpsAsync(challengeId, hand);
+
+    /// <summary>Über den ersten Raum, in dem der Buddy online ist.</summary>
+    public Task<MogChallenge> ChallengeMogAsync(string target, string text) =>
+        Plan([target])[0].Member.Connection.ChallengeMogAsync(target, text);
+
+    /// <summary>In den Raum, aus dem die Herausforderung kam.</summary>
+    public Task<MogResult> AnswerMogAsync(Guid challengeId, bool accept) => RoomOf(challengeId).AnswerMogAsync(challengeId, accept);
+
+    /// <summary>Verbindung des Raums, aus dem eine Herausforderung kam (und vergessen); unbekannt = der erste Raum.</summary>
+    private BuddyConnection RoomOf(Guid challengeId)
     {
         BuddyConnection? from;
         lock (_lock)
         {
             from = _games.Remove(challengeId, out var e) && _members.Contains(e.Member) ? e.Member.Connection : null;
         }
-        return (from ?? First()).AnswerRpsAsync(challengeId, hand);
+        return from ?? First();
     }
 
     /// <summary>Sucht im ersten verbundenen Raum, dessen Server GIFs kann.</summary>

@@ -7,7 +7,7 @@ namespace CoffeeBuddy.Client.Tray;
 
 /// <summary>
 /// Verbindungszustand und die Buddies, die gerade online sind. Je Person ein Untermenü mit allem, was man ihr
-/// schicken kann: jeder Anfragetyp, „Nachricht“ mit den Emotionen, „Schere, Stein, Papier …“ und „Stummschalten“
+/// schicken kann: jeder Anfragetyp, „Nachricht“ mit den Emotionen, „Schere, Stein, Papier …“, „Mogg-Battle“ und „Stummschalten“
 /// bzw. „Stumm aufheben“.
 /// </summary>
 public sealed class OnlineBuddiesMenu(
@@ -18,7 +18,8 @@ public sealed class OnlineBuddiesMenu(
     MuteList mutes,
     UserActions actions,
     MessageComposer composer,
-    RpsComposer? games = null) : ITrayMenuContributor
+    RpsComposer? games = null,
+    MogBattles? mogs = null) : ITrayMenuContributor
 {
     public int Order => TrayMenuOrder.Buddies;
 
@@ -55,6 +56,12 @@ public sealed class OnlineBuddiesMenu(
             });
             if (games is not null)
                 children.Add(new MenuNode($"{RpsTexts.Name} …") { Click = () => games.Challenge(buddy.UserId) });
+            if (mogs is not null)
+                children.Add(new MenuNode($"💪 {MogTexts.Name}")
+                {
+                    ToolTip = "Jawline gegen Jawline – wer moggt wen?",
+                    Click = () => _ = actions.RunAsync("Herausforderung nicht verschickt", () => mogs.ChallengeAsync(buddy.UserId)),
+                });
             children.Add(MenuNode.Separator);
             children.Add(new MenuNode(muted ? "Stumm aufheben" : "Stummschalten")
             {

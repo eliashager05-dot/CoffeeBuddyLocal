@@ -10,7 +10,7 @@ namespace CoffeeBuddy.Client.Overlay;
 /// Zeigt eingehende Anfragen als Avatar-Overlay, eine nach der anderen. Zurückgezogene oder anderweitig beantwortete
 /// Anfragen laufen ohne Reaktion hinaus bzw. werden übersprungen. Klappt das Overlay nicht, übernimmt die Tray-Benachrichtigung.
 /// </summary>
-public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
+public sealed class OverlayRequestPresenter : IIncomingRequestPresenter, Games.IMogPresenter
 {
     private readonly IncomingRequestStore _incoming;
     private readonly RequestTypeCatalog _types;
@@ -24,6 +24,8 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
     private readonly Messages.MessageComposer? _composer;
     private readonly Games.RpsGames? _games;
     private readonly Games.RpsComposer? _rps;
+    private readonly Games.MogBattles? _mogs;
+    private readonly Games.IMogArena? _arena;
     /// <summary>Im Overlay beantwortete Herausforderungen, solange ihr Fenster offen ist (sie sind dann nicht mehr in <see cref="Games.RpsGames"/>).</summary>
     private readonly HashSet<Guid> _answering = [];
     private OverlayWindow? _window;
@@ -40,8 +42,12 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
         SoundService? sound = null,
         Messages.MessageComposer? composer = null,
         Games.RpsGames? games = null,
-        Games.RpsComposer? rps = null)
+        Games.RpsComposer? rps = null,
+        Games.MogBattles? mogs = null,
+        Games.IMogArena? arena = null)
     {
+        _mogs = mogs;
+        _arena = arena;
         _games = games;
         _rps = rps;
         _notifier = notifier;
@@ -57,6 +63,7 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
         connection.RequestWithdrawn += id => OnUi(() => EndIfGone(id));
         incoming.Changed += () => OnUi(() => { if (_window?.Item is { IsLocal: false, Mode: OverlayMode.Request } item) EndIfGone(item.Request.Id); });
         if (games is not null) games.Changed += () => OnUi(EndAnsweredChallenges);
+        if (mogs is not null) mogs.Changed += () => OnUi(EndAnsweredChallenges);
     }
 
     /// <summary>Herausforderung als Avatar-Overlay mit Hand-Buttons.</summary>
@@ -70,14 +77,25 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
     private static BuddyRequest RequestOf(RpsChallenge c) =>
         new(c.Id, "none", c.FromUserId, c.FromDisplayName, c.FromAvatar, c.At, c.ExpiresAt);
 
+    /// <summary>Mogg-Battle als Avatar-Overlay mit „Annehmen“ und „Kneifen“.</summary>
+    public void PresentChallenge(MogChallenge challenge) =>
+        _queue.Enqueue(OverlayItem.ForMog(RequestOf(challenge), Games.MogTexts.Challenge(challenge)));
+
+    /// <summary>Debug: Mogg-Battle, das nur lokal existiert; angenommen öffnet sich die Arena mit ausgewürfelten Werten.</summary>
+    public void PresentMogLocal(MogChallenge challenge) =>
+        _queue.Enqueue(OverlayItem.ForMog(RequestOf(challenge), Games.MogTexts.Challenge(challenge), isLocal: true));
+
+    private static BuddyRequest RequestOf(MogChallenge c) =>
+        new(c.Id, "none", c.FromUserId, c.FromDisplayName, c.FromAvatar, c.At, c.ExpiresAt);
+
     /// <summary>Anderweitig (Tray-Menü) beantwortete oder abgelaufene Herausforderungen: wartend → streichen, gezeigt → hinaus.</summary>
     private void EndAnsweredChallenges()
     {
-        if (_games is null) return;
-        foreach (var item in _queue.Waiting.Where(i => i is { Mode: OverlayMode.Challenge, IsLocal: false }))
-            if (_games.Find(item.Request.Id) is null) _queue.Remove(item.Key);
-        if (_window?.Item is { Mode: OverlayMode.Challenge, IsLocal: false } shown
-            && !_answering.Contains(shown.Request.Id) && _games.Find(shown.Request.Id) is null)
+        foreach (var item in _queue.Waiting.Where(i => i is { Mode: OverlayMode.Challenge or OverlayMode.Mog, IsLocal: false }))
+            if (!StillOpen(item)) _queue.Remove(item.Key);
+        // Im Overlay selbst beantwortete laufen schon mit ihrer Reaktion (Withdraw wirkt dann nicht mehr)
+        if (_window?.Item is { Mode: OverlayMode.Challenge or OverlayMode.Mog, IsLocal: false } shown
+            && !_answering.Contains(shown.Request.Id) && !StillOpen(shown))
             _window.Withdraw();
     }
 
@@ -94,6 +112,7 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
     {
         OverlayMode.Request => _incoming.Find(item.Request.Id) is { } r && _time.GetUtcNow() < r.ExpiresAt,
         OverlayMode.Challenge => _games?.Find(item.Request.Id) is not null,
+        OverlayMode.Mog => _mogs?.Find(item.Request.Id) is not null,
         _ => true,
     };
 
@@ -185,12 +204,38 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter
     private void OnResponded(OverlayItem item, ResponseKind kind, int? laterMinutes)
     {
         if (item.Mode == OverlayMode.Challenge) return; // läuft über HandChosen
+        if (item.Mode == OverlayMode.Mog)
+        {
+            AnswerMog(item, kind == ResponseKind.Accept);
+            return;
+        }
         if (item.IsLocal)
         {
             _logger.LogInformation("Test-Anfrage beantwortet: {Kind} {Minutes}", kind, laterMinutes);
             return;
         }
         _ = _actions.RunAsync("Antwort fehlgeschlagen", () => _incoming.RespondAsync(item.Request.Id, kind, laterMinutes));
+    }
+
+    /// <summary>Mogg-Battle im Overlay beantwortet: angenommen öffnet sich (über <see cref="Games.MogBattles.Decided"/>) die Arena.</summary>
+    private void AnswerMog(OverlayItem item, bool accept)
+    {
+        if (item.IsLocal)
+        {
+            if (accept) _arena?.Show(LocalMogResult(item));
+            return;
+        }
+        if (_mogs is null) return;
+        _ = _actions.RunAsync("Antwort nicht verschickt", () => _mogs.AnswerAsync(item.Request.Id, accept));
+    }
+
+    /// <summary>Debug: beide Seiten werden ausgewürfelt (der Herausforderer mit seinem Avatar, ich ohne).</summary>
+    private static MogResult LocalMogResult(OverlayItem item)
+    {
+        var r = item.Request;
+        return new MogResult(r.Id, MogEnd.Played,
+            r.FromUserId, r.FromDisplayName, r.FromAvatar, Mog.Measure(r.FromAvatar, Random.Shared),
+            "me", "Ich", null, Mog.Measure(null, Random.Shared));
     }
 
     private static void OnUi(Action action) => Application.Current?.Dispatcher.BeginInvoke(action);

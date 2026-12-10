@@ -87,6 +87,8 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         hub.On<BuddyMessage>(nameof(IBuddyClient.ReceiveMessage), m => MessageReceived?.Invoke(m));
         hub.On<RpsChallenge>(nameof(IBuddyClient.ReceiveRpsChallenge), c => RpsChallengeReceived?.Invoke(c));
         hub.On<RpsResult>(nameof(IBuddyClient.ReceiveRpsResult), r => RpsResultReceived?.Invoke(r));
+        hub.On<MogChallenge>(nameof(IBuddyClient.ReceiveMogChallenge), c => MogChallengeReceived?.Invoke(c));
+        hub.On<MogResult>(nameof(IBuddyClient.ReceiveMogResult), r => MogResultReceived?.Invoke(r));
 
         hub.Reconnecting += _ => { SetStatus(ConnectionStatus.Connecting); return Task.CompletedTask; };
         hub.Reconnected += async _ => await JoinAsync();
@@ -136,6 +138,8 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     public event Action<BuddyMessage>? MessageReceived;
     public event Action<RpsChallenge>? RpsChallengeReceived;
     public event Action<RpsResult>? RpsResultReceived;
+    public event Action<MogChallenge>? MogChallengeReceived;
+    public event Action<MogResult>? MogResultReceived;
 
     /// <summary>Direkter Zugriff auf Hub-Methoden für Features (z. B. <c>InvokeAsync&lt;string&gt;("Ping")</c>).</summary>
     public HubConnection Hub => _hub ?? throw new InvalidOperationException("Nicht verbunden");
@@ -195,25 +199,33 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         Hub.InvokeAsync<IReadOnlyList<GifInfo>>(nameof(IBuddyHub.SearchGifs), query);
 
     public Task<RpsChallenge> ChallengeRpsAsync(string target, RpsHand hand, string text) =>
-        WithGames(() => Hub.InvokeAsync<RpsChallenge>(nameof(IBuddyHub.ChallengeRps), target, hand, text));
+        WithGames(RpsGameName, () => Hub.InvokeAsync<RpsChallenge>(nameof(IBuddyHub.ChallengeRps), target, hand, text));
 
     public Task<RpsResult> AnswerRpsAsync(Guid challengeId, RpsHand? hand) =>
-        WithGames(() => Hub.InvokeAsync<RpsResult>(nameof(IBuddyHub.AnswerRps), challengeId, hand));
+        WithGames(RpsGameName, () => Hub.InvokeAsync<RpsResult>(nameof(IBuddyHub.AnswerRps), challengeId, hand));
+
+    public Task<MogChallenge> ChallengeMogAsync(string target, string text) =>
+        WithGames(MogGameName, () => Hub.InvokeAsync<MogChallenge>(nameof(IBuddyHub.ChallengeMog), target, text));
+
+    public Task<MogResult> AnswerMogAsync(Guid challengeId, bool accept) =>
+        WithGames(MogGameName, () => Hub.InvokeAsync<MogResult>(nameof(IBuddyHub.AnswerMog), challengeId, accept));
+
+    private const string RpsGameName = "Schere, Stein, Papier", MogGameName = "Mogg-Battle";
 
     /// <summary>Ein älterer Server kennt die Spiel-Methoden nicht: dann eine verständliche Meldung statt der von SignalR.</summary>
     /// <remarks>
     /// Im lokalen Netzwerk und mit Team-Code ist der Server ein anderer PC (der Gastgeber); ein älterer Gastgeber bleibt
     /// Gastgeber, auch wenn alle anderen schon aktualisiert haben. Dann soll die Meldung sagen, wer aktualisieren muss.
     /// </remarks>
-    private async Task<T> WithGames<T>(Func<Task<T>> call)
+    private async Task<T> WithGames<T>(string game, Func<Task<T>> call)
     {
         try { return await call(); }
         catch (Microsoft.AspNetCore.SignalR.HubException ex) when (IsUnknownMethod(ex))
         {
             throw new InvalidOperationException(
-                _resolveServer is null ? NoGamesText
-                : Lan.LocalNetwork.Is(Room.ServerUrl) ? NoGamesOnHostText + LanHostTip
-                : NoGamesOnHostText, ex);
+                _resolveServer is null ? NoGamesText(game)
+                : Lan.LocalNetwork.Is(Room.ServerUrl) ? NoGamesOnHostText(game) + LanHostTip
+                : NoGamesOnHostText(game), ex);
         }
     }
 
@@ -221,10 +233,10 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         ex.Message.Contains("Unknown hub method", StringComparison.OrdinalIgnoreCase)
         || ex.Message.Contains("Method does not exist", StringComparison.OrdinalIgnoreCase);
 
-    internal const string NoGamesText = "Dieser Server kann noch kein Schere, Stein, Papier (er braucht eine neuere Coffee-Buddy-Version).";
+    internal static string NoGamesText(string game) => $"Dieser Server kann noch kein {game} (er braucht eine neuere Coffee-Buddy-Version).";
 
-    internal const string NoGamesOnHostText =
-        "Der Gastgeber (ein anderer PC im Team) hat noch eine ältere Coffee-Buddy-Version ohne Schere, Stein, Papier. " +
+    internal static string NoGamesOnHostText(string game) =>
+        $"Der Gastgeber (ein anderer PC im Team) hat noch eine ältere Coffee-Buddy-Version ohne {game}. " +
         "Sobald er aktualisiert und neu gestartet hat, geht’s.";
 
     /// <summary>Nur im lokalen Netzwerk: dort kann man den eigenen (neuen) PC zum Gastgeber machen.</summary>

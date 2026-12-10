@@ -42,6 +42,8 @@ public sealed class FakeNotifier : IRequestNotifier
         public Task ReceiveMessage(BuddyMessage message) => Add(nameof(ReceiveMessage), message);
         public Task ReceiveRpsChallenge(RpsChallenge challenge) => Add(nameof(ReceiveRpsChallenge), challenge);
         public Task ReceiveRpsResult(RpsResult result) => Add(nameof(ReceiveRpsResult), result);
+        public Task ReceiveMogChallenge(MogChallenge challenge) => Add(nameof(ReceiveMogChallenge), challenge);
+        public Task ReceiveMogResult(MogResult result) => Add(nameof(ReceiveMogResult), result);
     }
 }
 

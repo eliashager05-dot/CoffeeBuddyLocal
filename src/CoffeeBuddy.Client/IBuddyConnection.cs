@@ -24,6 +24,10 @@ public interface IBuddyConnection
     event Action<RpsChallenge>? RpsChallengeReceived;
     /// <summary>Ausgang einer eigenen Herausforderung (gespielt, abgelehnt, abgelaufen).</summary>
     event Action<RpsResult>? RpsResultReceived;
+    /// <summary>Jemand fordert mich zum Mogg-Battle heraus.</summary>
+    event Action<MogChallenge>? MogChallengeReceived;
+    /// <summary>Ausgang einer eigenen Mogg-Herausforderung (gespielt, gekniffen, abgelaufen).</summary>
+    event Action<MogResult>? MogResultReceived;
 
     Task<IReadOnlyList<RequestType>> GetRequestTypesAsync();
     /// <param name="targets">null = alle</param>
@@ -45,6 +49,10 @@ public interface IBuddyConnection
     Task<RpsChallenge> ChallengeRpsAsync(string target, RpsHand hand, string text);
     /// <summary>Herausforderung beantworten (Hand) oder ablehnen (null); liefert den Ausgang.</summary>
     Task<RpsResult> AnswerRpsAsync(Guid challengeId, RpsHand? hand);
+    /// <summary>Mogg-Battle: Herausforderung. Wirft, wenn der Buddy nicht erreichbar ist oder der Server das Spiel nicht kennt.</summary>
+    Task<MogChallenge> ChallengeMogAsync(string target, string text);
+    /// <summary>Mogg-Battle annehmen oder kneifen; liefert den Ausgang.</summary>
+    Task<MogResult> AnswerMogAsync(Guid challengeId, bool accept);
     /// <summary>Ändert den Anzeigenamen; ist die Verbindung offen, meldet sich der Client damit neu an.</summary>
     Task SetDisplayNameAsync(string displayName);
     Task SetPresenceAsync(PresenceState state);

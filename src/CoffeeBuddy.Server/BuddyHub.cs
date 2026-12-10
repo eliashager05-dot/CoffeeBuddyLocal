@@ -99,6 +99,12 @@ public class BuddyHub(
     public Task<RpsResult> AnswerRps(Guid challengeId, RpsHand? hand) =>
         CurrentRoom.Games.Answer(CurrentUserId, challengeId, hand);
 
+    public Task<MogChallenge> ChallengeMog(string target, string text) =>
+        CurrentRoom.Mogs.Challenge(CurrentUserId, target, text);
+
+    public Task<MogResult> AnswerMog(Guid challengeId, bool accept) =>
+        CurrentRoom.Mogs.Answer(CurrentUserId, challengeId, accept);
+
     public Task<int> GetImageLimit() => Task.FromResult(Images.MaxBytes);
 
     public Task<IReadOnlyList<GifInfo>> SearchGifs(string query)

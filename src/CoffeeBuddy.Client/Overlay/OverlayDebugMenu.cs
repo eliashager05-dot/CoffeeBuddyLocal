@@ -38,6 +38,7 @@ public sealed class OverlayDebugMenu(
                     ],
                 },
                 new($"Test: {Games.RpsTexts.Name}") { Click = () => presenter.PresentChallengeLocal(TestChallenge()) },
+                new($"Test: {Games.MogTexts.Name}") { Click = () => presenter.PresentMogLocal(TestMog()) },
                 new("Alle Animationen abspielen") { Click = PlayAll },
             ],
         },
@@ -66,6 +67,15 @@ public sealed class OverlayDebugMenu(
         var now = time.GetUtcNow();
         return new RpsChallenge(Guid.NewGuid(), me.UserId, me.DisplayName, directory.AvatarOf(me.UserId), me.UserId,
             "Traust du dich?", now, now + Rps.Validity);
+    }
+
+    /// <summary>Mogg-Battle von mir selbst; die Werte werden beim Annehmen ausgewürfelt.</summary>
+    private MogChallenge TestMog()
+    {
+        var me = connection.Me;
+        var now = time.GetUtcNow();
+        return new MogChallenge(Guid.NewGuid(), me.UserId, me.DisplayName, directory.AvatarOf(me.UserId), me.UserId,
+            "", now, now + Mog.Validity);
     }
 
     /// <summary>Lokale Anfrage von mir selbst, mit meinem Avatar-Rezept (sofern der Server es kennt).</summary>

@@ -44,6 +44,29 @@ public sealed class FakeBuddyConnection : IBuddyConnection
     public void RaiseRpsChallenge(RpsChallenge challenge) => RpsChallengeReceived?.Invoke(challenge);
     public void RaiseRpsResult(RpsResult result) => RpsResultReceived?.Invoke(result);
 
+    public event Action<MogChallenge>? MogChallengeReceived;
+    public event Action<MogResult>? MogResultReceived;
+
+    /// <summary>Wertungen bei <see cref="AnswerMogAsync"/>: Herausforderer, ich.</summary>
+    public (MogScore Challenger, MogScore Me) MogScores { get; set; } = (new(50, 50, 50, 50), new(80, 80, 80, 80));
+
+    public Task<MogChallenge> ChallengeMogAsync(string target, string text)
+    {
+        Record($"ChallengeMog {target} {text}");
+        return Task.FromResult(new MogChallenge(Guid.NewGuid(), Me.UserId, Me.DisplayName, null, target, text,
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow + Mog.Validity));
+    }
+
+    public Task<MogResult> AnswerMogAsync(Guid challengeId, bool accept)
+    {
+        Record($"AnswerMog {challengeId} {accept}");
+        return Task.FromResult(new MogResult(challengeId, accept ? MogEnd.Played : MogEnd.Declined,
+            "bob", "Bob", null, accept ? MogScores.Challenger : null, Me.UserId, Me.DisplayName, null, accept ? MogScores.Me : null));
+    }
+
+    public void RaiseMogChallenge(MogChallenge challenge) => MogChallengeReceived?.Invoke(challenge);
+    public void RaiseMogResult(MogResult result) => MogResultReceived?.Invoke(result);
+
     /// <summary>Antwort auf die nächste Nachricht; Standard: alle erreicht.</summary>
     public MessageResult? NextMessageResult { get; set; }
 

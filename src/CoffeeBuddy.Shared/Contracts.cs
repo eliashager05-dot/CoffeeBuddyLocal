@@ -140,6 +140,105 @@ public static class Rps
         (a, b) is (RpsHand.Rock, RpsHand.Scissors) or (RpsHand.Scissors, RpsHand.Paper) or (RpsHand.Paper, RpsHand.Rock);
 }
 
+/// <summary>Wie ein Mogg-Battle endete.</summary>
+public enum MogEnd { Played, Declined, Expired }
+
+/// <summary>Herausforderung zum Mogg-Battle: Jawline und Seitenprofil der Avatare werden (mit wissenschaftlicher Strenge) verglichen.</summary>
+public record MogChallenge(
+    Guid Id,
+    string FromUserId,
+    string FromDisplayName,
+    AvatarRecipe? FromAvatar,
+    string ToUserId,
+    string Text,
+    DateTimeOffset At,
+    DateTimeOffset ExpiresAt);
+
+/// <summary>Wertung eines Avatars im Mogg-Battle, je Kategorie in Zehnteln von 1,0 bis 10,0.</summary>
+public record MogScore(int Jawline, int Profile, int HunterEyes, int Aura)
+{
+    public int Total => Jawline + Profile + HunterEyes + Aura;
+}
+
+/// <summary>Ausgang eines Mogg-Battles; geht an den Herausforderer, der Herausgeforderte bekommt ihn als Antwort.</summary>
+/// <param name="ChallengerScore">null, wenn abgelehnt oder abgelaufen (wie <paramref name="OpponentScore"/>).</param>
+public record MogResult(
+    Guid ChallengeId,
+    MogEnd End,
+    string ChallengerId,
+    string ChallengerDisplayName,
+    AvatarRecipe? ChallengerAvatar,
+    MogScore? ChallengerScore,
+    string OpponentId,
+    string OpponentDisplayName,
+    AvatarRecipe? OpponentAvatar,
+    MogScore? OpponentScore)
+{
+    /// <summary>Wer moggt; null bei Gleichstand oder wenn nicht gespielt wurde.</summary>
+    public string? WinnerId => (ChallengerScore, OpponentScore) is ({ } c, { } o) && c.Total != o.Total
+        ? (c.Total > o.Total ? ChallengerId : OpponentId)
+        : null;
+}
+
+/// <summary>Regeln des Mogg-Battles.</summary>
+public static class Mog
+{
+    /// <summary>So lange kann der Herausgeforderte antworten.</summary>
+    public static readonly TimeSpan Validity = TimeSpan.FromMinutes(3);
+
+    /// <summary>Offene Herausforderungen je Herausforderer.</summary>
+    public const int MaxOpenPerChallenger = 5;
+
+    public const int Min = 10, Max = 100;
+
+    /// <summary>
+    /// Vermisst einen Avatar: vor allem Tagesform (Zufall), dazu ein paar Boni aus dem Aussehen –
+    /// ein Bart betont die Jawline, eine Tolle das Seitenprofil, eine Sonnenbrille macht Hunter-Eyes, eine Krone Aura.
+    /// </summary>
+    public static MogScore Measure(AvatarRecipe? avatar, Random random)
+    {
+        var a = avatar ?? new AvatarRecipe();
+        int Roll(int bonus) => Math.Clamp(random.Next(35, 96) + bonus, Min, Max);
+        return new MogScore(
+            Jawline: Roll(JawlineBonus(a.Beard)),
+            Profile: Roll(ProfileBonus(a.Hair)),
+            HunterEyes: Roll(EyesBonus(a.Glasses)),
+            Aura: Roll(AuraBonus(a.Hat)));
+    }
+
+    private static int JawlineBonus(string beard) => beard switch
+    {
+        "full" or "chinstrap" or "vandyke" or "viking" or "longbeard" => 8,
+        "stubble" or "goatee" or "soulpatch" => 5,
+        "none" => 0,
+        _ => 2,
+    };
+
+    private static int ProfileBonus(string hair) => hair switch
+    {
+        "quiff" or "undercut" or "topknot" or "mohawk" => 8,
+        "sidepart" or "buzz" or "curtains" or "spiky" => 5,
+        "bowl" or "mullet" => -5,
+        _ => 0,
+    };
+
+    private static int EyesBonus(string glasses) => glasses switch
+    {
+        "sun" or "aviator" or "visor" => 8,
+        "monocle" or "patch" => 5,
+        "heart" or "anaglyph" or "pixel" => -5,
+        _ => 0,
+    };
+
+    private static int AuraBonus(string hat) => hat switch
+    {
+        "crown" or "halo" or "tophat" => 8,
+        "cowboy" or "viking" or "wizard" or "pirate" => 5,
+        "propeller" or "party" => -5,
+        _ => 0,
+    };
+}
+
 /// <summary>GIF aus der Giphy-Suche; Bilder kommen immer direkt von Giphy, verschickt wird nur die Id.</summary>
 public record GifInfo(string Id, string Title);
 
@@ -254,6 +353,14 @@ public interface IBuddyHub
     Task<RpsChallenge> ChallengeRps(string target, RpsHand hand, string text);
     /// <summary>Herausforderung annehmen (mit Hand) oder ablehnen (null); liefert den Ausgang.</summary>
     Task<RpsResult> AnswerRps(Guid challengeId, RpsHand? hand);
+    /// <summary>
+    /// Fordert einen Buddy zum Mogg-Battle heraus. Wirft, wenn er gerade nicht erreichbar ist.
+    /// Das Ergebnis kommt später über <see cref="IBuddyClient.ReceiveMogResult"/>.
+    /// </summary>
+    /// <param name="text">Optionale Kampfansage, höchstens <see cref="BuddyMessage.MaxTextLength"/> Zeichen.</param>
+    Task<MogChallenge> ChallengeMog(string target, string text);
+    /// <summary>Mogg-Battle annehmen oder kneifen; liefert den Ausgang (angenommen: mit Wertung beider).</summary>
+    Task<MogResult> AnswerMog(Guid challengeId, bool accept);
 }
 
 public interface IBuddyClient
@@ -269,4 +376,7 @@ public interface IBuddyClient
     Task ReceiveRpsChallenge(RpsChallenge challenge);
     /// <summary>An den Herausforderer: gespielt, abgelehnt oder abgelaufen.</summary>
     Task ReceiveRpsResult(RpsResult result);
+    Task ReceiveMogChallenge(MogChallenge challenge);
+    /// <summary>An den Herausforderer: gespielt, gekniffen oder abgelaufen.</summary>
+    Task ReceiveMogResult(MogResult result);
 }

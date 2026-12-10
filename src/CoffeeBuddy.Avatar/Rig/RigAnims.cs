@@ -53,6 +53,8 @@ internal sealed class Pose
     /// <summary>Angel: Größe der Wellenringe, ein Fisch springt im Teich, Zzz (1–2), Ausrufezeichen beim Biss.</summary>
     public int Ripple, Zzz;
     public bool Leap, Alert;
+    /// <summary>Mogg-Battle: die Jawline blitzt (1 = Funkeln am Kinn, 2 = zusätzlich am Kieferwinkel).</summary>
+    public int Gleam;
 }
 #pragma warning restore CS0649
 
