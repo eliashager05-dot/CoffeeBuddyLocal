@@ -7,7 +7,7 @@ namespace CoffeeBuddy.Client.Tray;
 
 /// <summary>
 /// Verbindungszustand und die Buddies, die gerade online sind. Je Person ein Untermenü mit allem, was man ihr
-/// schicken kann: jeder Anfragetyp, „Nachricht“ mit den Emotionen, „Schere, Stein, Papier …“, „Mogg-Battle“ und „Stummschalten“
+/// schicken kann: jeder Anfragetyp, „Nachricht“ mit den Emotionen, „Schere, Stein, Papier …“, „Mogg-Battle“, „Kaffeeklatsch“ und „Stummschalten“
 /// bzw. „Stumm aufheben“.
 /// </summary>
 public sealed class OnlineBuddiesMenu(
@@ -20,7 +20,8 @@ public sealed class OnlineBuddiesMenu(
     MessageComposer composer,
     RpsComposer? games = null,
     MogBattles? mogs = null,
-    IMogPhotoPicker? photos = null) : ITrayMenuContributor
+    IMogPhotoPicker? photos = null,
+    ICardInviteDialog? cards = null) : ITrayMenuContributor
 {
     public int Order => TrayMenuOrder.Buddies;
 
@@ -38,6 +39,8 @@ public sealed class OnlineBuddiesMenu(
 
         var me = directory.MyAvatar;
         var nodes = new List<MenuNode> { MenuNode.Info(online.Count == 0 ? "Niemand sonst online" : $"Online ({online.Count})") };
+        if (cards is not null && online.Count > 0)
+            nodes.Add(new MenuNode(CardTexts.MenuEntry) { ToolTip = CardTexts.MenuTip, Click = () => cards.Show([]) });
         foreach (var buddy in online)
         {
             var muted = mutes.IsMuted(buddy.UserId);
@@ -59,6 +62,8 @@ public sealed class OnlineBuddiesMenu(
                 children.Add(new MenuNode($"{RpsTexts.Name} …") { Click = () => games.Challenge(buddy.UserId) });
             if (mogs is not null)
                 children.Add(MogEntry(mogs, buddy.UserId));
+            if (cards is not null)
+                children.Add(new MenuNode(CardTexts.MenuEntry) { ToolTip = CardTexts.MenuTip, Click = () => cards.Show([buddy.UserId]) });
             children.Add(MenuNode.Separator);
             children.Add(new MenuNode(muted ? "Stumm aufheben" : "Stummschalten")
             {
@@ -95,7 +100,7 @@ public sealed class OnlineBuddiesMenu(
                     ToolTip = MogTexts.PhotoTip,
                     Click = () => _ = actions.RunAsync(failed, async () =>
                     {
-                        if (photos.Pick() is { } photo) await mogs.ChallengeAsync(buddy, photo: photo);
+                        if (await photos.PickAsync() is { } photo) await mogs.ChallengeAsync(buddy, photo: photo);
                     }),
                 },
             ],

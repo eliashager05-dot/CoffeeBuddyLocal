@@ -260,10 +260,10 @@ public partial class OverlayWindow : Window
     private void OnAcceptClick(object sender, RoutedEventArgs e) => Answer(ResponseKind.Accept, null);
 
     /// <summary>
-    /// Mogg-Battle: Foto wählen (owner = dieses Fenster); null = abgebrochen. Ist es gesetzt, gibt es „📷 Mit Foto“.
+    /// Mogg-Battle: Foto wählen; null = abgebrochen. Ist es gesetzt, gibt es „📷 Mit Foto“.
     /// Fehler meldet der Aufrufer selbst und liefert dann null.
     /// </summary>
-    public Func<Window, byte[]?>? PickMogPhoto
+    public Func<Task<byte[]?>>? PickMogPhoto
     {
         get => _pickMogPhoto;
         set
@@ -272,18 +272,18 @@ public partial class OverlayWindow : Window
             MogPhotoButton.Visibility = value is null ? Visibility.Collapsed : Visibility.Visible;
         }
     }
-    private Func<Window, byte[]?>? _pickMogPhoto;
+    private Func<Task<byte[]?>>? _pickMogPhoto;
 
     /// <summary>Mogg-Battle mit Foto angenommen (statt <see cref="Responded"/>).</summary>
     public event Action<byte[]>? MogPhotoChosen;
 
-    private void OnMogPhotoClick(object sender, RoutedEventArgs e) => AcceptWithPhoto();
+    private async void OnMogPhotoClick(object sender, RoutedEventArgs e) => await AcceptWithPhotoAsync();
 
     /// <summary>Foto wählen und damit annehmen; während der Dialog offen ist, wartet der Avatar.</summary>
-    internal void AcceptWithPhoto()
+    internal async Task AcceptWithPhotoAsync()
     {
         if (_item.Mode != OverlayMode.Mog || _pickMogPhoto is not { } pick || _choreographer is not { } c || !c.Pause()) return;
-        var photo = pick(this);
+        var photo = await pick();
         if (photo is null)
         {
             c.Resume();

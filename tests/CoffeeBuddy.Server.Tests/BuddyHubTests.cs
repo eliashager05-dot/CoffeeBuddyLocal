@@ -227,6 +227,52 @@ public class BuddyHubTests(HubFactory factory) : IClassFixture<HubFactory>
     }
 
     [Fact]
+    public async Task CardTable_InviteJoinStartAndPlay()
+    {
+        await using var alice = Connect();
+        await using var bob = Connect();
+        var aliceViews = new List<CardTableView>();
+        var bobViews = new List<CardTableView>();
+        alice.On<CardTableView>(nameof(IBuddyClient.CardTableChanged), v => { lock (aliceViews) aliceViews.Add(v); });
+        bob.On<CardTableView>(nameof(IBuddyClient.CardTableChanged), v => { lock (bobViews) bobViews.Add(v); });
+        await alice.StartAsync();
+        await bob.StartAsync();
+        await alice.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("alice-k", "Alice"));
+        await bob.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("bob-k", "Bob"));
+
+        var opened = await alice.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTable), new[] { "bob-k" });
+        await Until(() => { lock (bobViews) return bobViews.Count == 1; });
+        await bob.InvokeAsync(nameof(IBuddyHub.AnswerCardTable), opened.TableId, true);
+        await alice.InvokeAsync(nameof(IBuddyHub.StartCardTable), opened.TableId);
+        await Until(() => { lock (bobViews) return bobViews.Any(v => v.Phase == TablePhase.Playing); });
+
+        CardTableView mine;
+        lock (aliceViews) mine = aliceViews[^1];
+        Assert.Equal(TablePhase.Playing, mine.Phase);
+        Assert.Equal(CardRules.HandSize, mine.Hand.Count);
+        var current = mine.CurrentId == "alice-k" ? alice : bob;
+        var view = mine.CurrentId == "alice-k" ? mine : Latest(bobViews);
+        var card = view.Hand.FirstOrDefault(c => CardRules.CanPlay(c, view.Top, view.Wish));
+        if (card is null)
+            await current.InvokeAsync(nameof(IBuddyHub.DrawCard), opened.TableId);
+        else
+            await current.InvokeAsync(nameof(IBuddyHub.PlayCard), opened.TableId, card.Id, card.IsWish ? BeanSort.Matcha : (BeanSort?)null, false);
+        await Until(() => Latest(aliceViews).Log != mine.Log);
+        Assert.Contains(card is null ? "zieht eine Karte" : "spielt", Latest(aliceViews).Log);
+
+        static CardTableView Latest(List<CardTableView> views)
+        {
+            lock (views) return views[^1];
+        }
+    }
+
+    private static async Task Until(Func<bool> condition)
+    {
+        for (var i = 0; i < 200 && !condition(); i++) await Task.Delay(25);
+        Assert.True(condition());
+    }
+
+    [Fact]
     public async Task ChallengeRps_ReachesOpponent_AndResultReachesChallenger()
     {
         await using var alice = Connect();

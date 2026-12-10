@@ -239,11 +239,11 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter, Games.I
     }
 
     /// <summary>Foto fürs Mogg-Battle; Fehler (kein lesbares Bild …) als Benachrichtigung, dann null.</summary>
-    private byte[]? PickPhoto(Window owner)
+    private async Task<byte[]?> PickPhoto()
     {
         try
         {
-            return _photos?.Pick(owner);
+            return _photos is null ? null : await _photos.PickAsync();
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException or UnauthorizedAccessException
                                        or NotSupportedException)

@@ -1,0 +1,148 @@
+using CoffeeBuddy.Client.Tray;
+using CoffeeBuddy.Shared;
+
+namespace CoffeeBuddy.Client.Games;
+
+/// <summary>
+/// Kaffeeklatsch auf Client-Seite: die Tische, an denen ich sitze oder zu denen ich eingeladen bin (jeweils der letzte
+/// Stand vom Server), und alle Züge. Threadsicher; Ereignisse kommen auf beliebigen Threads.
+/// </summary>
+public sealed class CardTables
+{
+    private readonly IBuddyConnection _connection;
+    private readonly BuddyDirectory _directory;
+    private readonly ITrayNotifier _notifier;
+    private readonly Lock _lock = new();
+    private readonly Dictionary<Guid, CardTableView> _tables = new();
+
+    public CardTables(IBuddyConnection connection, BuddyDirectory directory, ITrayNotifier notifier)
+    {
+        _connection = connection;
+        _directory = directory;
+        _notifier = notifier;
+        connection.CardTableChanged += Apply;
+        connection.CardTableClosed += (id, reason) =>
+        {
+            if (Forget(id)) Closed?.Invoke(id, reason);
+        };
+    }
+
+    /// <summary>Ein Tisch taucht zum ersten Mal auf: eigene Eröffnung oder Einladung.</summary>
+    public event Action<CardTableView>? Opened;
+
+    /// <summary>Neuer Stand eines bekannten Tisches.</summary>
+    public event Action<CardTableView>? Changed;
+
+    /// <summary>Der Tisch ist für mich zu (Grund; leer, wenn ich selbst gegangen bin oder abgesagt habe).</summary>
+    public event Action<Guid, string>? Closed;
+
+    public string Me => _connection.Me.UserId;
+
+    public CardTableView? Find(Guid tableId)
+    {
+        lock (_lock) return _tables.GetValueOrDefault(tableId);
+    }
+
+    /// <summary>Offene Einladungen an mich.</summary>
+    public IReadOnlyList<CardTableView> Invites
+    {
+        get
+        {
+            lock (_lock) return _tables.Values.Where(v => CardTexts.IsInvite(v, Me)).ToList();
+        }
+    }
+
+    private void Apply(CardTableView view)
+    {
+        bool known;
+        lock (_lock)
+        {
+            known = _tables.ContainsKey(view.TableId);
+            _tables[view.TableId] = view;
+        }
+        if (known) Changed?.Invoke(view);
+        else Opened?.Invoke(view);
+    }
+
+    private bool Forget(Guid tableId)
+    {
+        lock (_lock) return _tables.Remove(tableId);
+    }
+
+    /// <summary>Tisch eröffnen; wer nicht dabei sein kann, wird gemeldet. Fehler werden geworfen.</summary>
+    public async Task<CardTableView> OpenAsync(IReadOnlyCollection<string> invited)
+    {
+        var wanted = invited.Where(i => !string.IsNullOrWhiteSpace(i) && !CardTexts.IsMe(i, Me))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (wanted.Length == 0) throw new InvalidOperationException("Lade mindestens einen Buddy ein");
+        if (wanted.Length > CardRules.MaxPlayers - 1) throw new InvalidOperationException($"Höchstens {CardRules.MaxPlayers - 1} Mitspieler");
+        var view = await _connection.OpenCardTableAsync(wanted);
+        Apply(view);
+        var missing = CardTexts.Missing(view, wanted).Select(_directory.NameOf).ToList();
+        if (missing.Count > 0)
+            _notifier.Notify(CardTexts.Name, $"{CardTexts.Join(missing)} {(missing.Count == 1 ? "kann" : "können")} gerade nicht mitspielen.");
+        return view;
+    }
+
+    /// <summary>Einladung annehmen oder ablehnen; abgelehnt ist der Tisch für mich zu.</summary>
+    public async Task AnswerAsync(Guid tableId, bool join)
+    {
+        await _connection.AnswerCardTableAsync(tableId, join);
+        if (!join && Forget(tableId)) Closed?.Invoke(tableId, "");
+    }
+
+    public Task StartAsync(Guid tableId) => _connection.StartCardTableAsync(tableId);
+
+    /// <param name="wish">Pflicht bei Wunschkarten.</param>
+    public Task PlayAsync(Guid tableId, PlayingCard card, BeanSort? wish, bool lastBean)
+    {
+        if (card.IsWish && wish is null) throw new InvalidOperationException("Wünsch dir eine Sorte");
+        return _connection.PlayCardAsync(tableId, card.Id, card.IsWish ? wish : null, lastBean);
+    }
+
+    public Task DrawAsync(Guid tableId) => _connection.DrawCardAsync(tableId);
+
+    public Task PassAsync(Guid tableId) => _connection.PassTurnAsync(tableId);
+
+    public Task CatchAsync(Guid tableId, string userId) => _connection.CatchLastBeanAsync(tableId, userId);
+
+    /// <summary>Tisch verlassen (oder als Gastgeber die Lobby abräumen); ein vorbei-Tisch wird nur vergessen.</summary>
+    public async Task LeaveAsync(Guid tableId)
+    {
+        var view = Find(tableId);
+        try
+        {
+            if (view is not { Phase: TablePhase.Finished }) await _connection.LeaveCardTableAsync(tableId);
+        }
+        finally
+        {
+            if (Forget(tableId)) Closed?.Invoke(tableId, "");
+        }
+    }
+}
+
+/// <summary>Öffnet für jeden neuen Tisch (eigener oder Einladung) ein Fenster.</summary>
+public interface ICardTableUi
+{
+    void Open(CardTableView view);
+}
+
+/// <summary>Dialog zum Eröffnen eines Tisches.</summary>
+public interface ICardInviteDialog
+{
+    /// <param name="preselected">Schon angekreuzt (z. B. der Buddy, bei dem man im Menü war).</param>
+    void Show(IReadOnlyCollection<string> preselected);
+}
+
+/// <summary>Einladungen melden (Benachrichtigung) und für jeden Tisch die Oberfläche öffnen.</summary>
+public sealed class CardNotifications
+{
+    public CardNotifications(CardTables tables, ICardTableUi ui, ITrayNotifier notifier)
+    {
+        tables.Opened += view =>
+        {
+            if (CardTexts.IsInvite(view, tables.Me)) notifier.Notify(CardTexts.Name, CardTexts.Invite(view, tables.Me));
+            ui.Open(view);
+        };
+    }
+}
