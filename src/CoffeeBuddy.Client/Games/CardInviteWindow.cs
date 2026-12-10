@@ -123,8 +123,8 @@ public sealed class CardInviteWindow : Window
         }
         catch (Exception ex)
         {
+            Validate();   // Knopf wieder freigeben – danach die Meldung setzen, sonst löscht Validate sie gleich wieder
             _error.Text = RequestTexts.Error(ex);
-            Validate();
         }
     }
 }
