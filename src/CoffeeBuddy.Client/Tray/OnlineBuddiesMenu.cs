@@ -100,7 +100,7 @@ public sealed class OnlineBuddiesMenu(
                     ToolTip = MogTexts.PhotoTip,
                     Click = () => _ = actions.RunAsync(failed, async () =>
                     {
-                        if (photos.Pick() is { } photo) await mogs.ChallengeAsync(buddy, photo: photo);
+                        if (await photos.PickAsync() is { } photo) await mogs.ChallengeAsync(buddy, photo: photo);
                     }),
                 },
             ],

@@ -433,9 +433,9 @@ internal sealed class FakePhotoPicker : IMogPhotoPicker
     public Exception? Failure { get; set; }
     public int Asked { get; private set; }
 
-    public byte[]? Pick(System.Windows.Window? owner = null)
+    public Task<byte[]?> PickAsync()
     {
         Asked++;
-        return Failure is { } failure ? throw failure : Photo;
+        return Failure is { } failure ? Task.FromException<byte[]?>(failure) : Task.FromResult(Photo);
     }
 }
