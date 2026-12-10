@@ -17,8 +17,6 @@ namespace CoffeeBuddy.Client.Games;
 public sealed class MogArenaWindow : Window
 {
     private const double ContentWidth = 420;
-    /// <summary>Avatare doppelt so groß wie im Overlay (ganzzahlig, damit die Pixel scharf bleiben).</summary>
-    private const double AvatarScale = 2;
     private static readonly TimeSpan FirstReveal = TimeSpan.FromSeconds(1.2), Step = TimeSpan.FromSeconds(0.7);
 
     private static readonly Uri Theme = new("/CoffeeBuddy.Client;component/Theme/PixelTheme.xaml", UriKind.Relative);
@@ -59,18 +57,22 @@ public sealed class MogArenaWindow : Window
         var (challenger, opponent) = (result.ChallengerScore ?? new(0, 0, 0, 0), result.OpponentScore ?? new(0, 0, 0, 0));
         var card = new StackPanel { Width = ContentWidth };
 
-        // Herausforderer links (gespiegelt, schaut nach rechts), Herausgeforderter rechts – sie schauen sich an
-        var stage = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-        stage.ColumnDefinitions.Add(new ColumnDefinition());
+        // Herausforderer links (gespiegelt, schaut nach rechts), Herausgeforderter rechts – sie schauen sich an.
+        // Die AvatarView zeigt schon von sich aus 2 Bildschirmpixel je Rig-Pixel (DPI-scharf, ~160 DIP): nicht weiter vergrößern,
+        // sonst passt sie nicht mehr in ihre Spalte und wird abgeschnitten.
+        var stage = new Grid { Margin = new Thickness(0, 0, 0, 6), HorizontalAlignment = HorizontalAlignment.Center };
+        // Spalten nie enger als die Avatare; beide Seiten gleich breit, damit „VS“ in der Mitte steht
+        Grid.SetIsSharedSizeScope(stage, true);
+        stage.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "Side" });
         stage.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        stage.ColumnDefinitions.Add(new ColumnDefinition());
+        stage.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "Side" });
         _left = Fighter(result.ChallengerAvatar, mirrored: true);
         _right = Fighter(result.OpponentAvatar, mirrored: false);
         stage.Children.Add(Corner(_left, NameOf(result.ChallengerId, result.ChallengerDisplayName), 0));
         var vs = new TextBlock
         {
             Text = "VS", FontSize = 22, FontWeight = FontWeights.Bold, Foreground = Accent,
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 24),
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 24),
         };
         Grid.SetColumn(vs, 1);
         stage.Children.Add(vs);
@@ -202,7 +204,6 @@ public sealed class MogArenaWindow : Window
         Animation = "mog",
         Loop = false,
         Mirrored = mirrored,
-        LayoutTransform = new ScaleTransform(AvatarScale, AvatarScale),
         HorizontalAlignment = HorizontalAlignment.Center,
     };
 
