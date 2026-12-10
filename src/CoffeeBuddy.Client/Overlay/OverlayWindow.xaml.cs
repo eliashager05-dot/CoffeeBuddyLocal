@@ -45,6 +45,7 @@ public partial class OverlayWindow : Window
         Avatar.ItemOverride = ItemOf(item.Request.TypeId, recipe);
         BubbleText.Text = text;
         ItemIcon.Source = ItemIconOf(Avatar.ItemOverride);
+        if (item.Mode == OverlayMode.Mog) Avatar.ItemOverride = "none";   // Hände frei für die Jawline
         if (item.Image is { } image && Messages.ImageFiles.Show(GifImage, image))
         {
             Height += GifHeight; // Platz für das Bild über der Blase
@@ -201,7 +202,7 @@ public partial class OverlayWindow : Window
         if (c.Phase != OverlayPhase.Waiting && c.Animation != _lastAnim)
         {
             if (c.Phase == OverlayPhase.WalkIn) _sound?.Play(Jingle.Hello);
-            else if (c.Animation is "happy" or "backflip" or "dance" or "spin") _sound?.Play(Jingle.Happy);
+            else if (c.Animation is "happy" or "backflip" or "dance" or "spin" or "mog") _sound?.Play(Jingle.Happy);
             else if (c.Animation == "sad") _sound?.Play(Jingle.Sad);
             _lastAnim = c.Animation;
         }
@@ -220,6 +221,7 @@ public partial class OverlayWindow : Window
         AnswerButtons.Visibility = _item.Mode == OverlayMode.Request ? Visibility.Visible : Visibility.Collapsed;
         LaterButtons.Visibility = Visibility.Collapsed;
         ChallengeButtons.Visibility = _item.Mode == OverlayMode.Challenge && _choreographer?.Resolved != true ? Visibility.Visible : Visibility.Collapsed;
+        MogButtons.Visibility = _item.Mode == OverlayMode.Mog ? Visibility.Visible : Visibility.Collapsed;
         ReminderButtons.Visibility = _item.Mode is OverlayMode.Reminder or OverlayMode.Message ? Visibility.Visible : Visibility.Collapsed;
         ReplyButton.Content = _item.ReplyLabel ?? "Antworten";
         ReplyButton.Visibility = _item.Mode == OverlayMode.Message && !_item.IsLocal ? Visibility.Visible : Visibility.Collapsed;

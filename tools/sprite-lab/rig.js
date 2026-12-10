@@ -663,7 +663,7 @@
   const HOLD = [8, 82, 0.75], HANG_F = [4, 6, 1], HANG_N = [-8, 5, 1], MOUTH = [95, 115, 1], MID = [50, 100, 0.8];
   const POSE0 = { far: HANG_F, near: HANG_N, legF: [0, 0], legN: [0, 0], bob: 0, jump: 0, dx: 0, lean: 0, rot: 0, flip: false, tornado: 0, swirl: 0, head: [0, 0],
     eyes: "open", mouth: "flat", brows: "n", itemT: 0, puff: 0, lowArm: false, tool: null, trail: null, cast: 0, twoHand: false, bend: null,
-    sparkle: 0, wiggle: false, hum: false, afterglow: false, sparks: false, ripple: 0, leap: false, zzz: 0, alert: false };
+    sparkle: 0, wiggle: false, hum: false, afterglow: false, sparks: false, ripple: 0, leap: false, zzz: 0, alert: false, gleam: 0 };
 
   // Posen-Bibliothek: benannte Arm- und Beinstellungen zum Wiederverwenden (F = ferner, N = naher Arm; Beine als [fern, nah])
   const ARM = { hold: HOLD, hangF: HANG_F, hangN: HANG_N, mouth: MOUTH, mid: MID, readyF: [-43, 113, 0.9], readyN: [42, 22, 1.2], cheerF: [125, 35, 1], cheerN: [-140, -25, 1],
@@ -873,6 +873,25 @@
         const land = { ...base, legF: LEGS.stance[0], legN: LEGS.stance[1], far: ARM.guardF, near: ARM.guardN, mouth: "big" };
         return [...intro, ...whirl, { ...land, tornado: 12, swirl: 4 }, land];
       })() },
+    mog: { label: "Mogging", fps: 12,
+      // Mogg-Battle: Hand ans Kinn, mit dem Finger zweimal langsam die Jawline entlang bis unters Ohr, dann Kinn hoch,
+      // Hunter-Eyes und Grinsen – kurz das Seitenprofil von der anderen Seite zeigen, zum Schluss blitzt die Jawline
+      frames: (() => {
+        const chin = [50, 128, 1], ear = [70, 116, 1], look = { eyes: "hunter", brows: "angry" };
+        const mog = { ...look, mouth: "smirk", head: [0, -1] };
+        return timeline([
+          { t: 3, hold: 1 },
+          { ...look, near: chin, t: 3, ease: "out", hold: 1 },
+          { ...look, near: ear, head: [0, -1], t: 5, ease: "lin", hold: 1 },
+          { ...look, near: chin, t: 2 },
+          { ...look, near: ear, head: [0, -1], t: 5, ease: "lin", hold: 1 },
+          { ...mog, t: 3, ease: "out", hold: 2 },
+          { ...mog, flip: true, hold: 4 },   // Seitenprofil-Check
+          { ...mog, gleam: 1 },
+          { ...mog, gleam: 2, hold: 4 },
+          { ...mog, gleam: 1, hold: 1 },
+        ]);
+      })() },
   });
 
   // Gegenstände mit eigener Animation (Werkzeuge): mit ihnen gibt es nur diese, in eigener Länge und eigenem Tempo (fps) – siehe animInfo
@@ -943,9 +962,9 @@
   // . = unverändert, s = Haut, d = Hautschatten, m = Mund, t = Zunge, e = Auge, b = Braue (Zeichen: FACE_KEY, im C#-Port RigRenderer.FaceKey).
   // Neue Mundform: eine Zeile in shapes, dann in einer Animation verwenden (mouth: "name").
   const FACE = {
-    eyes: { at: [[31, 30], [38, 30]], shapes: { open: [], closed: [".ss.", ".ss.", "eeee"], happy: [".ss.", ".ee.", "esse"], sad: [".ss.", ".ee.", ".ee."] } },
+    eyes: { at: [[31, 30], [38, 30]], shapes: { open: [], closed: [".ss.", ".ss.", "eeee"], happy: [".ss.", ".ee.", "esse"], sad: [".ss.", ".ee.", ".ee."], hunter: ["bbbb", ".ee.", ".ss."] } },   // hunter: schmale Augen unter schwerem Lid (Mogg-Face)
     brows: { at: [[30, 27]], shapes: { n: [], sad: ["dssb.....bss.", "sbbs.....sbb.", "b...........b"], angry: ["bsss.....sssb", "sbbs.....sbb.", "...b.....b..."] } },   // angry: entschlossen, zur Mitte hin gesenkt
-    mouth: { at: [[35, 35]], shapes: { flat: [], none: [".....", ".sss."], big: ["mmmmm", ".mtm."], o: [".mm..", ".mms."], sad: [".....", ".mmm.", "m...m"] } },
+    mouth: { at: [[35, 35]], shapes: { flat: [], none: [".....", ".sss."], big: ["mmmmm", ".mtm."], o: [".mm..", ".mms."], sad: [".....", ".mmm.", "m...m"], smirk: ["....m", "mmmm."] } },   // smirk: einseitiges, selbstgefälliges Grinsen
   };
   const FACE_KEY = { s: code(SKIN, 1), d: code(SKIN, 4), m: fx("mouth"), t: fx("tongue"), e: fx("eye"), b: code(HAIR, 4) };
   function face(T, hx, hy, part, id) {
@@ -1683,6 +1702,12 @@
     };
     arm(SH_N, P.near, false);
     arm(SH_F, P.far, true);
+    if (P.gleam) {   // Mogg: die Jawline blitzt – großes Funkeln am Kinn, bei 2 ein kleines am Kieferwinkel
+      const gx = 31 + hx, gy = 41 + hy;
+      for (const k of [-2, -1, 1, 2]) { px(T, gx + k, gy, fx("gold")); px(T, gx, gy + k, fx("gold")); }
+      px(T, gx, gy, fx("white"));
+      if (P.gleam > 1) star(T, 45 + hx, 38 + hy, fx("gold"));
+    }
     if (info) { info.mouth = [36 + hx, 36 + hy]; info.puff = P.puff; }
     if (P.dx || P.rot || P.flip || P.lean) {   // ganze Figur versetzen (dx), in Achteldrehungen um die Körpermitte drehen (rot, im Uhrzeigersinn), spiegeln (flip), Rumpf neigen (lean)
       // lean: Oberkörper ab der Hüfte zeilenweise scheren – so viele Pixel nach vorn (links), wie der Kopf 24 Zeilen über der Hüfte wandert

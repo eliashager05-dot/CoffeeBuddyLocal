@@ -148,6 +148,27 @@ public sealed class MultiRoomTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Mog_AcrossRooms_AnswerGoesBackThroughTheRightRoom()
+    {
+        var challenges = new List<MogChallenge>();
+        var results = new List<MogResult>();
+        _carol.Connection.MogChallengeReceived += c => { lock (challenges) challenges.Add(c); };
+        _alice.Connection.MogResultReceived += r => { lock (results) results.Add(r); };
+
+        // Carol ist nur in Y: die Herausforderung geht über Alices Verbindung zu Y.
+        var sent = await _alice.Connection.ChallengeMogAsync("carol", "Kinn hoch!");
+        await Until(() => { lock (challenges) return challenges.Count == 1; }, "Carol ist herausgefordert");
+        Assert.Equal(sent.Id, challenges[0].Id);
+
+        var answer = await _carol.Connection.AnswerMogAsync(sent.Id, accept: true);
+        Assert.Equal(MogEnd.Played, answer.End);
+
+        await Until(() => { lock (results) return results.Count == 1; }, "Alice kennt das Ergebnis");
+        Assert.Equal(answer.OpponentScore, results[0].OpponentScore);
+        Assert.Equal(answer.WinnerId, results[0].WinnerId);
+    }
+
+    [Fact]
     public async Task Rps_SameServerRoomTwice_ArrivesOnce()
     {
         var url = _server.Server.BaseAddress.ToString();

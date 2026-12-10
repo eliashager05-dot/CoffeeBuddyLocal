@@ -170,6 +170,34 @@ public class BuddyHubTests(HubFactory factory) : IClassFixture<HubFactory>
     }
 
     [Fact]
+    public async Task ChallengeMog_ReachesOpponent_AndBothSeeTheSameScores()
+    {
+        await using var alice = Connect();
+        await using var bob = Connect();
+        var challenged = new TaskCompletionSource<MogChallenge>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var decided = new TaskCompletionSource<MogResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bob.On<MogChallenge>(nameof(IBuddyClient.ReceiveMogChallenge), c => challenged.TrySetResult(c));
+        alice.On<MogResult>(nameof(IBuddyClient.ReceiveMogResult), r => decided.TrySetResult(r));
+        await alice.StartAsync();
+        await bob.StartAsync();
+        await alice.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("alice-m", "Alice"));
+        await bob.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("bob-m", "Bob"));
+
+        var sent = await alice.InvokeAsync<MogChallenge>(nameof(IBuddyHub.ChallengeMog), "bob-m", "Kinn hoch!");
+        var challenge = await challenged.Task.WaitAsync(Timeout);
+        Assert.Equal(sent.Id, challenge.Id);
+        Assert.Equal("Kinn hoch!", challenge.Text);
+
+        var answer = await bob.InvokeAsync<MogResult>(nameof(IBuddyHub.AnswerMog), challenge.Id, true);
+        var result = await decided.Task.WaitAsync(Timeout);
+        Assert.Equal(MogEnd.Played, result.End);
+        Assert.NotNull(result.ChallengerScore);
+        Assert.Equal(answer.ChallengerScore, result.ChallengerScore);
+        Assert.Equal(answer.OpponentScore, result.OpponentScore);
+        Assert.Equal(answer.WinnerId, result.WinnerId);
+    }
+
+    [Fact]
     public async Task ChallengeRps_ReachesOpponent_AndResultReachesChallenger()
     {
         await using var alice = Connect();

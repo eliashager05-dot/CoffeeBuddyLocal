@@ -128,17 +128,22 @@ public sealed class OverlayChoreographer : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Mogg-Battle: nehme ich an, fährt sich der Herausforderer siegessicher über die Jawline; kneife ich, tanzt er.
+    /// </summary>
+    public static string MogReaction(ResponseKind kind) => kind == ResponseKind.Accept ? "mog" : "dance";
+
     /// <summary>Klick auf einen Antwort-Button (bei einer Herausforderung nur „Ablehnen“). Nur im Idle wirksam.</summary>
     public bool Respond(ResponseKind kind)
     {
         lock (_lock)
         {
-            if (Phase != OverlayPhase.Idle || Mode is not (OverlayMode.Request or OverlayMode.Challenge) || _resolved) return false;
+            if (Phase != OverlayPhase.Idle || Mode is not (OverlayMode.Request or OverlayMode.Challenge or OverlayMode.Mog) || _resolved) return false;
             StopIdleTimers();
             Phase = OverlayPhase.Reaction;
             Response = kind;
             BubbleVisible = false;
-            var anim = ReactionAnimation(kind);
+            var anim = Mode == OverlayMode.Mog ? MogReaction(kind) : ReactionAnimation(kind);
             SetAnim(anim, loop: true, mirrored: false);
             _phaseTimer = Once(AnimationLength(anim, _item) * ReactionCycles, BeginWalkOut);
         }
@@ -251,7 +256,7 @@ public sealed class OverlayChoreographer : IDisposable
                 SetAnim("idle", loop: true, mirrored: false);
                 _timeoutTimer = Once(Timeout, OnTimeout);
                 // Ohne Gegenstand gibt es nichts zu benutzen.
-                if (Mode != OverlayMode.Challenge) ScheduleUse();
+                if (Mode is not (OverlayMode.Challenge or OverlayMode.Mog)) ScheduleUse();
             }
         }
         Changed?.Invoke();

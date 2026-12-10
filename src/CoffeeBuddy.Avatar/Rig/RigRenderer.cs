@@ -742,6 +742,13 @@ public static partial class RigRenderer
         }
         Arm(ShN, P.Near, false);
         Arm(ShF, P.Far, true);
+        if (P.Gleam > 0)   // Mogg: die Jawline blitzt – großes Funkeln am Kinn, bei 2 ein kleines am Kieferwinkel
+        {
+            int gx = 31 + hx, gy = 41 + hy;
+            foreach (var k in new[] { -2, -1, 1, 2 }) { Px(t, gx + k, gy, Fx("gold")); Px(t, gx, gy + k, Fx("gold")); }
+            Px(t, gx, gy, Fx("white"));
+            if (P.Gleam > 1) { int sx = 45 + hx, sy = 38 + hy; Px(t, sx, sy, Fx("white")); Px(t, sx - 1, sy, Fx("gold")); Px(t, sx + 1, sy, Fx("gold")); Px(t, sx, sy - 1, Fx("gold")); Px(t, sx, sy + 1, Fx("gold")); }
+        }
         if (info != null) { info.Mouth = (36 + hx, 36 + hy); info.Puff = P.Puff; }
         if (P.Dx != 0 || P.Rot != 0 || P.Flip || P.Lean != 0) Transform(t, P, by, info);
         if (P.Tornado != 0) Tornado(t, P.Tornado, P.Swirl);

@@ -8,7 +8,7 @@ namespace CoffeeBuddy.Server;
 public sealed class Room
 {
     public Room(RoomRecord record, PresenceRegistry presence, ProfileStore profiles, IMuteStore mutes,
-        RequestService requests, MessageService messages, RpsService games)
+        RequestService requests, MessageService messages, RpsService games, MogService mogs)
     {
         Record = record;
         Presence = presence;
@@ -17,6 +17,7 @@ public sealed class Room
         Requests = requests;
         Messages = messages;
         Games = games;
+        Mogs = mogs;
     }
 
     public RoomRecord Record { get; }
@@ -28,6 +29,8 @@ public sealed class Room
     public MessageService Messages { get; }
     /// <summary>Schere, Stein, Papier.</summary>
     public RpsService Games { get; }
+    /// <summary>Mogg-Battle.</summary>
+    public MogService Mogs { get; }
 
     /// <summary>SignalR-Gruppe aller Verbindungen im Raum.</summary>
     public static string Group(string roomId) => $"room:{roomId}";
@@ -61,7 +64,8 @@ public class RoomManager(
             room = new Room(record, presence, profiles, mutes,
                 new RequestService(presence, mutes, notifier, options, time, loggers.CreateLogger<RequestService>()),
                 new MessageService(presence, mutes, notifier, time, loggers.CreateLogger<MessageService>()),
-                new RpsService(presence, mutes, notifier, time, loggers.CreateLogger<RpsService>()));
+                new RpsService(presence, mutes, notifier, time, loggers.CreateLogger<RpsService>()),
+                new MogService(presence, mutes, notifier, time, loggers.CreateLogger<MogService>()));
             _rooms[record.Id] = room;
             return room;
         }
