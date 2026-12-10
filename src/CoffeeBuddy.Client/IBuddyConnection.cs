@@ -76,6 +76,8 @@ public interface IBuddyConnection
     Task DurakMoveAsync(Guid tableId, DurakMove move);
     /// <summary>Tic-Tac-Toe: Feld 0–8 oder <see cref="TicTacToeRules.Rematch"/>.</summary>
     Task TicTacToeMoveAsync(Guid tableId, int cell);
+    /// <summary>Saboteur: laufen, Aufgabe, Sabotage, melden, Glocke, Lüftung, abstimmen, Chat.</summary>
+    Task SaboteurMoveAsync(Guid tableId, SaboteurMove move);
     /// <summary>Ändert den Anzeigenamen; ist die Verbindung offen, meldet sich der Client damit neu an.</summary>
     Task SetDisplayNameAsync(string displayName);
     Task SetPresenceAsync(PresenceState state);

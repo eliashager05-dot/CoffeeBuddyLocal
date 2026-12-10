@@ -41,7 +41,10 @@ public sealed class OnlineBuddiesMenu(
         var me = directory.MyAvatar;
         var nodes = new List<MenuNode> { MenuNode.Info(online.Count == 0 ? "Niemand sonst online" : $"Online ({online.Count})") };
         if (cards is not null && online.Count > 0)
+        {
             nodes.Add(new MenuNode(CardTexts.MenuEntry) { ToolTip = CardTexts.MenuTip, Click = () => cards.Show([]) });
+            nodes.Add(new MenuNode(CardTexts.SaboteurEntry) { ToolTip = CardTexts.SaboteurTip, Click = () => cards.Show([], CardGame.Saboteur) });
+        }
         foreach (var buddy in online)
         {
             var muted = mutes.IsMuted(buddy.UserId);

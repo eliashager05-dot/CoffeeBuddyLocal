@@ -246,6 +246,7 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     {
         CardGame.Shedding => WithGames(CardGameName, () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTable), invited)),
         CardGame.Blackjack => WithGames(BlackjackGameName, () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTableFor), invited, game)),
+        CardGame.Saboteur => WithGames("Saboteur", () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenSaboteurTable), invited)),
         _ => WithGames(CardRules.GameName(game), () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenGameTable), invited, game)),
     };
 
@@ -278,6 +279,9 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
 
     public Task TicTacToeMoveAsync(Guid tableId, int cell) =>
         WithGames("Tic-Tac-Toe", () => Hub.InvokeAsync(nameof(IBuddyHub.TicTacToeMove), tableId, cell));
+
+    public Task SaboteurMoveAsync(Guid tableId, SaboteurMove move) =>
+        WithGames("Saboteur", () => Hub.InvokeAsync(nameof(IBuddyHub.SaboteurMove), tableId, move));
 
     private const string RpsGameName = "Schere, Stein, Papier", MogGameName = "Mogg-Battle", MogPhotoGameName = "Mogg-Battle mit Foto",
         CardGameName = "Kaffeeklatsch", BlackjackGameName = "Blackjack";

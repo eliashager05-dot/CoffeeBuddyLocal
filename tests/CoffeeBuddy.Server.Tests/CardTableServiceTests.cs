@@ -238,6 +238,27 @@ public class CardTableServiceTests : IDisposable
         await Assert.ThrowsAsync<HubException>(() => _service.Durak(current, view.TableId, new DurakMove(DurakAction.Take)));
     }
 
+    [Fact]
+    public async Task Saboteur_TheTimerMovesEveryone_AndSendsViews()
+    {
+        _registry.SetPresence("dave", new PresenceState(PresenceKind.Free, null));
+        var view = await _service.Open("alice", ["bob", "carol", "dave"], CardGame.Saboteur);
+        foreach (var g in new[] { "bob", "carol", "dave" }) await _service.Answer(g, view.TableId, true);
+        await _service.Start("alice", view.TableId);
+        var start = Views("bob")[^1].Saboteur!.Players.Single(p => p.UserId == "bob");
+
+        await _service.Saboteur("bob", view.TableId, new SaboteurMove(SaboteurAction.Move, -1, 0));
+        var before = Views("bob").Count;
+        _time.Advance(SaboteurRules.Tick);
+        await Until(() => Views("bob").Count > before);
+        _time.Advance(SaboteurRules.Tick);
+        await Until(() => Views("bob").Count > before + 1);
+
+        var now = Views("bob")[^1].Saboteur!.Players.Single(p => p.UserId == "bob");
+        Assert.True(now.X < start.X - 0.5);
+        Assert.Equal(start.Y, now.Y, 3);
+    }
+
     private static async Task Until(Func<bool> done)
     {
         for (var i = 0; i < 200 && !done(); i++) await Task.Delay(10);

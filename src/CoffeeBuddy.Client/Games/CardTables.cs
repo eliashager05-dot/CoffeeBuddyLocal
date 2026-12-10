@@ -75,6 +75,8 @@ public sealed class CardTables
         var wanted = invited.Where(i => !string.IsNullOrWhiteSpace(i) && !CardTexts.IsMe(i, Me))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (wanted.Length == 0) throw new InvalidOperationException("Lade mindestens einen Buddy ein");
+        var min = CardRules.MinPlayersFor(game) - 1;
+        if (wanted.Length < min) throw new InvalidOperationException($"Für {CardRules.GameName(game)} braucht es mindestens {min + 1} Leute – lade mindestens {min} ein");
         var max = CardRules.MaxPlayersFor(game) - 1;
         if (wanted.Length > max)
             throw new InvalidOperationException(max == 1 ? $"{CardRules.GameName(game)} spielt man zu zweit – lade genau einen Buddy ein" : $"Höchstens {max} Mitspieler");
@@ -130,6 +132,13 @@ public sealed class CardTables
     }
 
     public Task RematchAsync(Guid tableId) => _connection.TicTacToeMoveAsync(tableId, TicTacToeRules.Rematch);
+
+    /// <summary>Saboteur: ein Zug (Laufrichtung, Aufgabe, Sabotage, melden, Glocke, Lüftung, abstimmen, Chat).</summary>
+    public Task SaboteurAsync(Guid tableId, SaboteurMove move)
+    {
+        if (move.Action == SaboteurAction.Chat && string.IsNullOrWhiteSpace(move.Text)) return Task.CompletedTask;
+        return _connection.SaboteurMoveAsync(tableId, move);
+    }
 
     /// <summary>Tisch verlassen (oder als Gastgeber die Lobby abräumen); ein vorbei-Tisch wird nur vergessen.</summary>
     public async Task LeaveAsync(Guid tableId)

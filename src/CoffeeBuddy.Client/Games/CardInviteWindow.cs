@@ -105,8 +105,10 @@ public sealed class CardInviteWindow : Window
     {
         var count = Chosen.Count;
         var max = CardRules.MaxPlayersFor(Game) - 1;
-        _invite.IsEnabled = count > 0 && count <= max;
-        _error.Text = count <= max ? ""
+        var min = CardRules.MinPlayersFor(Game) - 1;
+        _invite.IsEnabled = count > 0 && count >= min && count <= max;
+        _error.Text = count > 0 && count < min ? $"Für {CardTexts.GameName(Game)} braucht es mindestens {min} Mitspieler."
+            : count <= max ? ""
             : max == 1 ? $"{CardTexts.GameName(Game)} spielt man zu zweit – wähl genau einen Buddy."
             : $"Höchstens {max} Mitspieler bei {CardTexts.GameName(Game)}.";
     }
@@ -121,8 +123,8 @@ public sealed class CardInviteWindow : Window
         }
         catch (Exception ex)
         {
+            Validate();   // Knopf wieder freigeben – danach die Meldung setzen, sonst löscht Validate sie gleich wieder
             _error.Text = RequestTexts.Error(ex);
-            Validate();
         }
     }
 }

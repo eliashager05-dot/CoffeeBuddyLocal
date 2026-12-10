@@ -9,6 +9,8 @@ public static class CardTexts
     public const string MenuEntry = "🃏 Kaffeeklatsch …";
     public const string MenuTip = "Spiele mit Leuten aus dem Raum: Ablegespiel, Blackjack gegen den Barista, Durak oder Tic-Tac-Toe.";
     public const string TicTacToeEntry = "⭕ Tic-Tac-Toe …";
+    public const string SaboteurEntry = "🕵️ Saboteur in der Rösterei …";
+    public const string SaboteurTip = "4–10 Leute: Aufgaben erledigen, Saboteure entlarven – oder als Saboteur unentdeckt bleiben.";
     public const string TicTacToeTip = "Drei in einer Reihe – zu zweit, Runde um Runde.";
     public const string LastBean = "☕ Letzte Bohne!";
 
@@ -69,12 +71,14 @@ public static class CardTexts
             CardGame.Blackjack => "zum Blackjack",
             CardGame.Durak => "zu einer Runde Durak",
             CardGame.TicTacToe => "zu Tic-Tac-Toe",
+            CardGame.Saboteur => "zur Schicht in der Rösterei",
             _ => $"zum {Name}",
         };
         var tail = view.Game switch
         {
             CardGame.Blackjack => "eine Runde gegen den Barista?",
             CardGame.TicTacToe => "drei in einer Reihe?",
+            CardGame.Saboteur => "aber Vorsicht, einer von euch ist ein Saboteur!",
             _ => "eine Runde Karten?",
         };
         return others.Count == 0
@@ -90,6 +94,7 @@ public static class CardTexts
         CardGame.Blackjack => $"Jeder gegen den Barista: möglichst nah an 21, ohne drüber. Spaß-Bohnen: {BlackjackRules.StartBalance} zum Start, {BlackjackRules.Bet} Einsatz je Runde, Blackjack zahlt 3:2.",
         CardGame.Durak => $"2–{DurakRules.MaxPlayers} Leute, 36 Karten, ein Trumpf. Angreifen, schlagen oder aufnehmen – wer am Ende noch Karten hat, ist der Durak.",
         CardGame.TicTacToe => "Zu zweit: drei in einer Reihe gewinnt. Danach gibt's Revanche, der Spielstand läuft mit.",
+        CardGame.Saboteur => $"{SaboteurRules.MinPlayers}–{SaboteurRules.MaxPlayers} Leute laufen durch die Rösterei (WASD/Pfeiltasten) und erledigen Aufgaben. Ein Saboteur macht heimlich Kollegen koffeinfrei und verschwindet durch die Lüftung. Findet ihn in der Krisensitzung!",
         _ => "Sorte oder Wert ablegen – wer zuerst alle Karten los ist, gewinnt.",
     };
 
@@ -102,12 +107,13 @@ public static class CardTexts
         {
             CardGame.Blackjack => BlackjackStatus(view, me),
             CardGame.Durak => DurakStatus(view, me),
+            CardGame.Saboteur => SaboteurStatus(view, me),
             _ => TicTacToeStatus(view, me),
         }
         : view.Phase switch
     {
         TablePhase.Lobby when IsInvite(view, me) => $"{NameOf(view, view.HostId)} hat dich eingeladen. Machst du mit?",
-        TablePhase.Lobby when IsMe(view.HostId, me) => Joined(view) < CardRules.MinPlayers
+        TablePhase.Lobby when IsMe(view.HostId, me) => Joined(view) < CardRules.MinPlayersFor(view.Game)
             ? "Warte auf Zusagen …"
             : $"{Joined(view)} von {view.Seats.Count} dabei – los geht's, wenn du willst.",
         TablePhase.Lobby => $"Du bist dabei. Warte, bis {NameOf(view, view.HostId)} startet …",
@@ -201,6 +207,51 @@ public static class CardTexts
         if (d.DefenderId is { } x && IsMe(x, userId)) return "verteidigt";
         if (d.Done.Any(o => IsMe(o, userId))) return "fertig ✓";
         return "";
+    }
+
+    // ---------- Saboteur ----------
+
+    public static string SaboteurStatus(CardTableView view, string me)
+    {
+        if (view.Saboteur is not { } s) return view.Phase == TablePhase.Finished ? "Die Schicht ist vorbei." : "";
+        var asleep = s.Asleep.Any(a => IsMe(a, me));
+        switch (s.Phase)
+        {
+            case SaboteurPhase.Over:
+                var mine = s.IAmSaboteur ? SaboteurTeam.Saboteurs : SaboteurTeam.Crew;
+                return s.Winner == mine ? "🏆 Ihr habt gewonnen!"
+                    : s.Winner == SaboteurTeam.Saboteurs ? "Die Saboteure haben gewonnen." : "Das Team hat gewonnen – die Saboteure sind aufgeflogen.";
+            case SaboteurPhase.Meeting:
+                return asleep ? "Krisensitzung – als Geist schaust du nur zu."
+                    : s.MyVote is null ? "Krisensitzung: redet und stimmt ab!" : "Du hast abgestimmt – warte auf die anderen …";
+            case SaboteurPhase.Result:
+                return s.Ejected is null ? "Niemand muss nach Hause."
+                    : $"{NameOf(view, s.Ejected)} geht nach Hause – {(s.EjectedWasSaboteur == true ? "war ein Saboteur!" : "war kein Saboteur.")}";
+            default:
+                if (asleep) return s.IAmSaboteur ? "😴 Du bist raus – schau zu, ob dein Team es schafft." : "😴 Du schläfst – als Geist kannst du noch Aufgaben erledigen.";
+                if (s.Vent is not null) return "🕳️ Du steckst im Lüftungsschacht.";
+                return s.IAmSaboteur ? "🕵️ Du bist Saboteur: mach die anderen koffeinfrei, ohne aufzufliegen."
+                    : "☕ Erledige deine Aufgaben – und halte die Augen offen.";
+        }
+    }
+
+    /// <summary>„Milch aufschäumen (Theke)“</summary>
+    public static string TaskName(int station)
+    {
+        var s = SaboteurMap.Stations[station];
+        return SaboteurMap.RoomAt(s.X + 0.5, s.Y + 0.5) is { } room ? $"{s.Name} ({room.Name})" : s.Name;
+    }
+
+    public static string ColorName(int color) => SaboteurRules.ColorNames[color % SaboteurRules.ColorNames.Count];
+
+    /// <summary>Wer wie oft gewählt wurde: „Bob: Alice, Carol“; „Überspringen: Erin“.</summary>
+    public static IReadOnlyList<string> VoteLines(CardTableView view)
+    {
+        if (view.Saboteur is not { } s) return [];
+        return s.Voted.Where(v => v.Value != "?").GroupBy(v => v.Value)
+            .OrderByDescending(g => g.Count())
+            .Select(g => $"{(g.Key.Length == 0 ? "Überspringen" : NameOf(view, g.Key))}: {Join(g.Select(v => NameOf(view, v.Key)).ToList())}")
+            .ToList();
     }
 
     // ---------- Tic-Tac-Toe ----------

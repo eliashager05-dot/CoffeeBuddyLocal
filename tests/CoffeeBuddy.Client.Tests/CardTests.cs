@@ -186,6 +186,47 @@ public sealed class CardTextsTests
         Assert.Equal("Alice lädt dich zu Tic-Tac-Toe ein – drei in einer Reihe?", CardTexts.Invite(lobby, "bob"));
         Assert.Equal("Tic-Tac-Toe", CardTexts.GameName(CardGame.TicTacToe));
     }
+
+    private static SaboteurView Sab(SaboteurPhase phase, bool saboteur = false) => new(
+        phase, saboteur,
+        [new SaboteurPlayer("alice", 23, 15, 0, false, saboteur), new SaboteurPlayer("bob", 24, 15, 1, false, false)],
+        [], [new SaboteurTask(2, true), new SaboteurTask(7, false)], null, 0.25, null, null, true, [], null, null,
+        new Dictionary<string, string>(), null, [], null, null, null, null);
+
+    [Fact]
+    public void Saboteur_Texts()
+    {
+        var seats = new[] { Tables.Seat("alice", cards: 0), Tables.Seat("bob", cards: 0), Tables.Seat("carol", cards: 0), Tables.Seat("dave", cards: 0) };
+        var view = Tables.View(Id, "alice", TablePhase.Playing, seats) with { Game = CardGame.Saboteur, Saboteur = Sab(SaboteurPhase.Roaming) };
+
+        Assert.Equal("☕ Erledige deine Aufgaben – und halte die Augen offen.", CardTexts.Status(view, "alice"));
+        Assert.StartsWith("🕵️ Du bist Saboteur", CardTexts.Status(view with { Saboteur = Sab(SaboteurPhase.Roaming, saboteur: true) }, "alice"));
+        Assert.Equal("🕳️ Du steckst im Lüftungsschacht.", CardTexts.Status(view with { Saboteur = Sab(SaboteurPhase.Roaming, true) with { Vent = 3 } }, "alice"));
+        Assert.StartsWith("😴 Du schläfst", CardTexts.Status(view with { Saboteur = view.Saboteur! with { Asleep = ["alice"] } }, "alice"));
+        Assert.Equal("Milch aufschäumen (Theke)", CardTexts.TaskName(2));
+        Assert.Equal("Vorräte zählen (Lager)", CardTexts.TaskName(7));
+        Assert.Equal(SaboteurRules.ColorNames[1], CardTexts.ColorName(1));
+
+        var meeting = view with { Saboteur = Sab(SaboteurPhase.Meeting) with { CalledBy = "bob", Found = "carol", Asleep = ["carol"] } };
+        Assert.Equal("Krisensitzung: redet und stimmt ab!", CardTexts.Status(meeting, "alice"));
+        Assert.Equal("Du hast abgestimmt – warte auf die anderen …", CardTexts.Status(meeting with { Saboteur = meeting.Saboteur! with { MyVote = "" } }, "alice"));
+        Assert.Equal("Krisensitzung – als Geist schaust du nur zu.", CardTexts.Status(meeting, "carol"));
+
+        var votes = new Dictionary<string, string> { ["alice"] = "bob", ["dave"] = "bob", ["bob"] = "" };
+        var result = view with { Saboteur = Sab(SaboteurPhase.Result) with { Voted = votes, Ejected = "bob", EjectedWasSaboteur = true } };
+        Assert.Equal("Bob geht nach Hause – war ein Saboteur!", CardTexts.Status(result, "alice"));
+        Assert.Equal(["Bob: Alice und Dave", "Überspringen: Bob"], CardTexts.VoteLines(result));
+        Assert.Empty(CardTexts.VoteLines(view with { Saboteur = Sab(SaboteurPhase.Meeting) with { Voted = new Dictionary<string, string> { ["alice"] = "?" } } }));
+        Assert.Equal("Niemand muss nach Hause.", CardTexts.Status(view with { Saboteur = Sab(SaboteurPhase.Result) }, "alice"));
+
+        var over = view with { Phase = TablePhase.Finished, Saboteur = Sab(SaboteurPhase.Over) with { Winner = SaboteurTeam.Crew } };
+        Assert.Equal("🏆 Ihr habt gewonnen!", CardTexts.Status(over, "alice"));
+        Assert.Equal("Die Saboteure haben gewonnen.", CardTexts.Status(over with { Saboteur = over.Saboteur! with { Winner = SaboteurTeam.Saboteurs } }, "alice"));
+
+        var lobby = Tables.View(Id, "alice", TablePhase.Lobby, [Tables.Seat("alice"), Tables.Seat("bob", false)]) with { Game = CardGame.Saboteur };
+        Assert.Contains("Saboteur", CardTexts.Invite(lobby, "bob"));
+        Assert.Equal("Saboteur", CardTexts.GameName(CardGame.Saboteur));
+    }
 }
 
 public sealed class CardTablesTests : IDisposable
@@ -330,6 +371,24 @@ public sealed class CardTablesTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => _tables.OpenAsync(["a", "b", "c", "d", "e", "f"], CardGame.Durak));
         await _tables.OpenAsync(["bob"], CardGame.TicTacToe);
         Assert.Contains("OpenCardTable bob TicTacToe", _f.Connection.Calls);
+    }
+
+    [Fact]
+    public async Task Saboteur_OpenNeedsFourPeople_MovesGoToTheServer()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _tables.OpenAsync(["bob", "lisa"], CardGame.Saboteur));
+        Assert.Contains("mindestens 4", ex.Message);
+        await _tables.OpenAsync(["bob", "lisa", "max"], CardGame.Saboteur);
+        await _tables.SaboteurAsync(_id, new SaboteurMove(SaboteurAction.Move, 1, -1));
+        await _tables.SaboteurAsync(_id, new SaboteurMove(SaboteurAction.Vote, Target: "bob"));
+        await _tables.SaboteurAsync(_id, new SaboteurMove(SaboteurAction.VentTo, Vent: 3));
+        await _tables.SaboteurAsync(_id, new SaboteurMove(SaboteurAction.Chat, Text: "  "));
+        await _tables.SaboteurAsync(_id, new SaboteurMove(SaboteurAction.Chat, Text: "Bob war's!"));
+        Assert.Equal([
+            "OpenCardTable bob,lisa,max Saboteur",
+            $"SaboteurMove {_id} Move 1,-1 - -1 -", $"SaboteurMove {_id} Vote 0,0 bob -1 -", $"SaboteurMove {_id} VentTo 0,0 - 3 -",
+            $"SaboteurMove {_id} Chat 0,0 - -1 Bob war's!",
+        ], _f.Connection.Calls.Where(c => !c.StartsWith("Get")));
     }
 
     [Fact]

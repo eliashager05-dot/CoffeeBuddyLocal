@@ -138,6 +138,10 @@ public class BuddyHub(
 
     public Task TicTacToeMove(Guid tableId, int cell) => CurrentRoom.Cards.TicTacToe(CurrentUserId, tableId, cell);
 
+    public Task<CardTableView> OpenSaboteurTable(string[] invited) => CurrentRoom.Cards.Open(CurrentUserId, invited, CardGame.Saboteur);
+
+    public Task SaboteurMove(Guid tableId, SaboteurMove move) => CurrentRoom.Cards.Saboteur(CurrentUserId, tableId, move);
+
     public Task<int> GetImageLimit() => Task.FromResult(Images.MaxBytes);
 
     public Task<IReadOnlyList<GifInfo>> SearchGifs(string query)
