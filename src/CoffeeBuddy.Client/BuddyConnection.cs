@@ -240,9 +240,14 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     }
 
     /// <summary>Das Ablegespiel geht über die alte Methode, damit es auch mit Servern von 1.0.12 klappt.</summary>
-    public Task<CardTableView> OpenCardTableAsync(string[] invited, CardGame game = CardGame.Shedding) => game == CardGame.Shedding
-        ? WithGames(CardGameName, () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTable), invited))
-        : WithGames(BlackjackGameName, () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTableFor), invited, game));
+    /// <remarks>Blackjack geht über <c>OpenCardTableFor</c> (ab 1.0.13), Durak und Tic-Tac-Toe über <c>OpenGameTable</c>,
+    /// damit ältere Server mit „kann noch kein …“ antworten.</remarks>
+    public Task<CardTableView> OpenCardTableAsync(string[] invited, CardGame game = CardGame.Shedding) => game switch
+    {
+        CardGame.Shedding => WithGames(CardGameName, () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTable), invited)),
+        CardGame.Blackjack => WithGames(BlackjackGameName, () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTableFor), invited, game)),
+        _ => WithGames(CardRules.GameName(game), () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenGameTable), invited, game)),
+    };
 
     public Task AnswerCardTableAsync(Guid tableId, bool join) =>
         WithGames(CardGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.AnswerCardTable), tableId, join));
@@ -267,6 +272,12 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
 
     public Task BlackjackMoveAsync(Guid tableId, BlackjackAction action) =>
         WithGames(BlackjackGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.BlackjackMove), tableId, action));
+
+    public Task DurakMoveAsync(Guid tableId, DurakMove move) =>
+        WithGames("Durak", () => Hub.InvokeAsync(nameof(IBuddyHub.DurakMove), tableId, move));
+
+    public Task TicTacToeMoveAsync(Guid tableId, int cell) =>
+        WithGames("Tic-Tac-Toe", () => Hub.InvokeAsync(nameof(IBuddyHub.TicTacToeMove), tableId, cell));
 
     private const string RpsGameName = "Schere, Stein, Papier", MogGameName = "Mogg-Battle", MogPhotoGameName = "Mogg-Battle mit Foto",
         CardGameName = "Kaffeeklatsch", BlackjackGameName = "Blackjack";

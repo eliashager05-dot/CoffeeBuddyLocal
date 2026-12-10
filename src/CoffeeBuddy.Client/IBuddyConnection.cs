@@ -72,6 +72,10 @@ public interface IBuddyConnection
     Task LeaveCardTableAsync(Guid tableId);
     /// <summary>Blackjack am Kaffeeklatsch-Tisch: ziehen, bleiben, verdoppeln, nächste Runde.</summary>
     Task BlackjackMoveAsync(Guid tableId, BlackjackAction action);
+    /// <summary>Durak: angreifen/beilegen, schlagen, aufnehmen, fertig.</summary>
+    Task DurakMoveAsync(Guid tableId, DurakMove move);
+    /// <summary>Tic-Tac-Toe: Feld 0–8 oder <see cref="TicTacToeRules.Rematch"/>.</summary>
+    Task TicTacToeMoveAsync(Guid tableId, int cell);
     /// <summary>Ändert den Anzeigenamen; ist die Verbindung offen, meldet sich der Client damit neu an.</summary>
     Task SetDisplayNameAsync(string displayName);
     Task SetPresenceAsync(PresenceState state);

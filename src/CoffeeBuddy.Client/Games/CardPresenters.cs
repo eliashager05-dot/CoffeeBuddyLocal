@@ -29,13 +29,13 @@ public sealed class CardTableWindows(CardTables tables, SoundService? sound = nu
 /// <summary>Öffnet den Einladungs-Dialog mit allen, die gerade online sind.</summary>
 public sealed class CardInviteDialog(CardTables tables, BuddyDirectory directory, IBuddyConnection connection) : ICardInviteDialog
 {
-    public void Show(IReadOnlyCollection<string> preselected)
+    public void Show(IReadOnlyCollection<string> preselected, CardGame game = CardGame.Shedding)
     {
         var online = directory.Buddies
             .Where(b => b.Online && !CardTexts.IsMe(b.UserId, connection.Me.UserId))
             .OrderBy(b => b.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
-        var window = new CardInviteWindow(tables, online, preselected);
+        var window = new CardInviteWindow(tables, online, preselected, game);
         window.Show();
         window.Activate();
     }

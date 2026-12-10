@@ -212,6 +212,32 @@ public class CardTableServiceTests : IDisposable
         Assert.Equal(TablePhase.Playing, Views("bob")[^1].Phase);
     }
 
+    [Fact]
+    public async Task Open_PlayerLimitsPerGame()
+    {
+        var ex = await Assert.ThrowsAsync<HubException>(() => _service.Open("alice", ["bob", "carol"], CardGame.TicTacToe));
+        Assert.Contains("zu zweit", ex.Message);
+        var view = await _service.Open("alice", ["bob"], CardGame.TicTacToe);
+        Assert.Equal(CardGame.TicTacToe, view.Game);
+        await Assert.ThrowsAsync<HubException>(() => _service.Open("carol", ["a", "b", "c", "d", "e", "f"], CardGame.Durak));
+        await Assert.ThrowsAsync<HubException>(() => _service.Open("carol", ["erin"], (CardGame)99));
+    }
+
+    [Fact]
+    public async Task TicTacToe_MovesReachBoth()
+    {
+        var view = await _service.Open("alice", ["bob"], CardGame.TicTacToe);
+        await _service.Answer("bob", view.TableId, true);
+        await _service.Start("alice", view.TableId);
+        var table = _service.Find(view.TableId)!;
+        var current = table.CurrentId!;
+        await _service.TicTacToe(current, view.TableId, 4);
+        Assert.Equal(current, Views("bob")[^1].TicTacToe!.Cells[4]);
+        Assert.Equal(current, Views("alice")[^1].TicTacToe!.Cells[4]);
+        await Assert.ThrowsAsync<HubException>(() => _service.TicTacToe(current, view.TableId, 0));
+        await Assert.ThrowsAsync<HubException>(() => _service.Durak(current, view.TableId, new DurakMove(DurakAction.Take)));
+    }
+
     private static async Task Until(Func<bool> done)
     {
         for (var i = 0; i < 200 && !done(); i++) await Task.Delay(10);

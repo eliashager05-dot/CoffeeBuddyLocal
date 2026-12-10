@@ -8,7 +8,7 @@ namespace CoffeeBuddy.Server;
 /// (<see cref="BlackjackRules"/>). Reihum ziehen, bleiben oder verdoppeln; danach zieht der Barista bis 17 und rechnet ab.
 /// Die nächste Runde gibt es auf Knopfdruck oder nach <see cref="BlackjackRules.RoundBreak"/>. Nicht threadsicher.
 /// </summary>
-public sealed class BlackjackGame
+public sealed class BlackjackGame : ITableGame
 {
     private readonly IReadOnlyList<CardTable.Seat> _seats;   // die Liste des Tisches: wer geht, fehlt hier auch
     private readonly Random _random;
@@ -31,6 +31,14 @@ public sealed class BlackjackGame
         _seats = seats;
         _random = random;
     }
+
+    /// <summary>Blackjack läuft, solange jemand am Tisch sitzt.</summary>
+    public bool Over => false;
+    public string? WinnerId => null;
+
+    public void Begin(DateTimeOffset now) => Deal(now);
+
+    public int CardCount(string userId) => _hands.TryGetValue(userId, out var h) ? h.Cards.Count : 0;
 
     public int Round { get; private set; }
     public bool RoundOver { get; private set; }

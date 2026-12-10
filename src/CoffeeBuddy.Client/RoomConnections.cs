@@ -658,6 +658,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     public Task CatchLastBeanAsync(Guid tableId, string userId) => TableRoom(tableId).CatchLastBeanAsync(tableId, userId);
     public Task LeaveCardTableAsync(Guid tableId) => TableRoom(tableId).LeaveCardTableAsync(tableId);
     public Task BlackjackMoveAsync(Guid tableId, BlackjackAction action) => TableRoom(tableId).BlackjackMoveAsync(tableId, action);
+    public Task DurakMoveAsync(Guid tableId, DurakMove move) => TableRoom(tableId).DurakMoveAsync(tableId, move);
+    public Task TicTacToeMoveAsync(Guid tableId, int cell) => TableRoom(tableId).TicTacToeMoveAsync(tableId, cell);
 
     /// <summary>Verbindung des Raums, aus dem eine Herausforderung kam (und vergessen); unbekannt = der erste Raum.</summary>
     private BuddyConnection RoomOf(Guid challengeId)
