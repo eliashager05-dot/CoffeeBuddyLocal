@@ -62,7 +62,7 @@ public interface IBuddyConnection
     /// <summary>Mogg-Battle mit Foto statt Avatar annehmen.</summary>
     Task<MogResult> AnswerMogWithImageAsync(Guid challengeId, byte[] image);
     /// <summary>Kaffeeklatsch: Tisch eröffnen und einladen; wirft verständlich, wenn der Server das Spiel nicht kennt.</summary>
-    Task<CardTableView> OpenCardTableAsync(string[] invited);
+    Task<CardTableView> OpenCardTableAsync(string[] invited, CardGame game = CardGame.Shedding);
     Task AnswerCardTableAsync(Guid tableId, bool join);
     Task StartCardTableAsync(Guid tableId);
     Task PlayCardAsync(Guid tableId, int cardId, BeanSort? wish, bool lastBean);
@@ -70,6 +70,8 @@ public interface IBuddyConnection
     Task PassTurnAsync(Guid tableId);
     Task CatchLastBeanAsync(Guid tableId, string userId);
     Task LeaveCardTableAsync(Guid tableId);
+    /// <summary>Blackjack am Kaffeeklatsch-Tisch: ziehen, bleiben, verdoppeln, nächste Runde.</summary>
+    Task BlackjackMoveAsync(Guid tableId, BlackjackAction action);
     /// <summary>Ändert den Anzeigenamen; ist die Verbindung offen, meldet sich der Client damit neu an.</summary>
     Task SetDisplayNameAsync(string displayName);
     Task SetPresenceAsync(PresenceState state);

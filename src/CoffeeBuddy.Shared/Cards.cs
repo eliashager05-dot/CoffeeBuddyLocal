@@ -1,5 +1,8 @@
 namespace CoffeeBuddy.Shared;
 
+/// <summary>Was am Kaffeeklatsch-Tisch gespielt wird.</summary>
+public enum CardGame { Shedding, Blackjack }
+
 /// <summary>Kaffeeklatsch: die vier Sorten (Farben) der Karten.</summary>
 public enum BeanSort { Espresso, Cappuccino, Matcha, Chai }
 
@@ -52,7 +55,14 @@ public record CardTableView(
     bool HasDrawn,
     DateTimeOffset? TurnEndsAt,
     string Log,
-    string? WinnerId);
+    string? WinnerId)
+{
+    /// <summary>Was gespielt wird; ältere Server kennen nur das Ablegespiel.</summary>
+    public CardGame Game { get; init; }
+
+    /// <summary>Beim Blackjack: Barista, Hände und Bohnen (sonst null).</summary>
+    public BlackjackView? Blackjack { get; init; }
+}
 
 /// <summary>Regeln des Kaffeeklatschs (ein Ablegespiel für 2–8 Leute).</summary>
 public static class CardRules
@@ -124,4 +134,92 @@ public static class CardRules
         BeanSort.Matcha => "Matcha",
         _ => "Chai",
     };
+}
+
+// ---------- Blackjack ----------
+
+/// <summary>Farbe einer französischen Karte.</summary>
+public enum Suit { Hearts, Diamonds, Clubs, Spades }
+
+/// <summary>Französische Karte für Blackjack.</summary>
+/// <param name="Rank">1 = Ass, 2–10, 11 = Bube, 12 = Dame, 13 = König; 0 = verdeckt (die zweite Karte des Baristas).</param>
+public record FrenchCard(int Id, Suit Suit, int Rank)
+{
+    public bool Hidden => Rank == 0;
+}
+
+/// <summary>Stand einer Hand in der laufenden Runde.</summary>
+public enum HandState { Playing, Stood, Bust, Blackjack }
+
+/// <summary>Was ein Spieler am Blackjack-Tisch tun kann.</summary>
+public enum BlackjackAction { Hit, Stand, Double, NextRound }
+
+/// <param name="Bet">Einsatz dieser Runde in Bohnen (verdoppelt nach „Verdoppeln“).</param>
+/// <param name="Balance">Bohnen insgesamt.</param>
+/// <param name="Result">Gewinn (+) oder Verlust (−) dieser Runde, sobald sie vorbei ist.</param>
+public record BlackjackHand(string UserId, IReadOnlyList<FrenchCard> Cards, int Total, HandState State, int Bet, int Balance, int? Result);
+
+/// <summary>Der Blackjack-Tisch für alle gleich: Karten liegen offen, nur die zweite des Baristas ist bis zum Schluss verdeckt.</summary>
+/// <param name="DealerTotal">null, solange eine Karte verdeckt ist.</param>
+/// <param name="RoundOver">Abgerechnet: „Nächste Runde“ (oder sie startet nach <see cref="BlackjackRules.RoundBreak"/> von selbst).</param>
+public record BlackjackView(IReadOnlyList<FrenchCard> Dealer, int? DealerTotal, IReadOnlyList<BlackjackHand> Hands, int Round, bool RoundOver);
+
+/// <summary>
+/// Blackjack am Kaffeeklatsch-Tisch: jeder spielt gegen den Barista (der Server). Gespielt wird um Spaß-Bohnen:
+/// <see cref="StartBalance"/> zum Start, <see cref="Bet"/> je Runde; Blackjack zahlt 3:2. Der Barista zieht bis 17.
+/// </summary>
+public static class BlackjackRules
+{
+    public const int Bet = 10, StartBalance = 100, Decks = 2;
+
+    /// <summary>Zeit zum Anschauen des Ergebnisses, dann wird neu gegeben.</summary>
+    public static readonly TimeSpan RoundBreak = TimeSpan.FromSeconds(20);
+
+    /// <summary>Bester Wert: Asse zählen 11, solange es nicht über 21 geht, sonst 1.</summary>
+    public static int Total(IEnumerable<FrenchCard> cards)
+    {
+        int total = 0, aces = 0;
+        foreach (var card in cards)
+        {
+            if (card.Hidden) continue;
+            if (card.Rank == 1) { aces++; total += 11; }
+            else total += Math.Min(card.Rank, 10);
+        }
+        while (total > 21 && aces-- > 0) total -= 10;
+        return total;
+    }
+
+    /// <summary>Genau zwei Karten mit 21.</summary>
+    public static bool IsBlackjack(IReadOnlyList<FrenchCard> cards) => cards.Count == 2 && Total(cards) == 21;
+
+    /// <summary><see cref="Decks"/> ungemischte Kartenspiele zu je 52 Karten.</summary>
+    public static IReadOnlyList<FrenchCard> NewShoe()
+    {
+        var cards = new List<FrenchCard>();
+        for (var deck = 0; deck < Decks; deck++)
+            foreach (var suit in Enum.GetValues<Suit>())
+                for (var rank = 1; rank <= 13; rank++)
+                    cards.Add(new FrenchCard(cards.Count, suit, rank));
+        return cards;
+    }
+
+    public static string SuitSymbol(Suit suit) => suit switch
+    {
+        Suit.Hearts => "♥",
+        Suit.Diamonds => "♦",
+        Suit.Clubs => "♣",
+        _ => "♠",
+    };
+
+    public static string RankName(int rank) => rank switch
+    {
+        1 => "A",
+        11 => "J",
+        12 => "Q",
+        13 => "K",
+        _ => rank.ToString(),
+    };
+
+    /// <summary>„♥7“, „♠A“</summary>
+    public static string Name(FrenchCard card) => card.Hidden ? "🂠" : SuitSymbol(card.Suit) + RankName(card.Rank);
 }

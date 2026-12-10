@@ -128,6 +128,10 @@ public class BuddyHub(
 
     public Task LeaveCardTable(Guid tableId) => CurrentRoom.Cards.Leave(CurrentUserId, tableId);
 
+    public Task<CardTableView> OpenCardTableFor(string[] invited, CardGame game) => CurrentRoom.Cards.Open(CurrentUserId, invited, game);
+
+    public Task BlackjackMove(Guid tableId, BlackjackAction action) => CurrentRoom.Cards.Blackjack(CurrentUserId, tableId, action);
+
     public Task<int> GetImageLimit() => Task.FromResult(Images.MaxBytes);
 
     public Task<IReadOnlyList<GifInfo>> SearchGifs(string query)

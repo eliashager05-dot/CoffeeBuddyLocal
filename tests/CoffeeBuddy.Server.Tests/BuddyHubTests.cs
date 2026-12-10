@@ -266,6 +266,40 @@ public class BuddyHubTests(HubFactory factory) : IClassFixture<HubFactory>
         }
     }
 
+    [Fact]
+    public async Task Blackjack_OverTheWire_EnumsAndViewsArrive()
+    {
+        await using var alice = Connect();
+        await using var bob = Connect();
+        var bobViews = new List<CardTableView>();
+        bob.On<CardTableView>(nameof(IBuddyClient.CardTableChanged), v => { lock (bobViews) bobViews.Add(v); });
+        await alice.StartAsync();
+        await bob.StartAsync();
+        await alice.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("alice-b", "Alice"));
+        await bob.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("bob-b", "Bob"));
+
+        var opened = await alice.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTableFor), new[] { "bob-b" }, CardGame.Blackjack);
+        Assert.Equal(CardGame.Blackjack, opened.Game);
+        await bob.InvokeAsync(nameof(IBuddyHub.AnswerCardTable), opened.TableId, true);
+        await alice.InvokeAsync(nameof(IBuddyHub.StartCardTable), opened.TableId);
+        await Until(() => Latest().Blackjack is not null);
+        Assert.Equal(CardGame.Blackjack, Latest().Game);
+        Assert.Equal(2, Latest().Blackjack!.Hands.Count);
+
+        if (Latest().CurrentId is { } current)
+        {
+            var log = Latest().Log;
+            await (current == "alice-b" ? alice : bob).InvokeAsync(nameof(IBuddyHub.BlackjackMove), opened.TableId, BlackjackAction.Stand);
+            await Until(() => Latest().Log != log);
+            Assert.Contains("bleibt", Latest().Log);
+        }
+
+        CardTableView Latest()
+        {
+            lock (bobViews) return bobViews.Count == 0 ? opened : bobViews[^1];
+        }
+    }
+
     private static async Task Until(Func<bool> condition)
     {
         for (var i = 0; i < 200 && !condition(); i++) await Task.Delay(25);

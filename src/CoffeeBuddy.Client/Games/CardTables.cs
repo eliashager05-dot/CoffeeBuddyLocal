@@ -70,13 +70,13 @@ public sealed class CardTables
     }
 
     /// <summary>Tisch eröffnen; wer nicht dabei sein kann, wird gemeldet. Fehler werden geworfen.</summary>
-    public async Task<CardTableView> OpenAsync(IReadOnlyCollection<string> invited)
+    public async Task<CardTableView> OpenAsync(IReadOnlyCollection<string> invited, CardGame game = CardGame.Shedding)
     {
         var wanted = invited.Where(i => !string.IsNullOrWhiteSpace(i) && !CardTexts.IsMe(i, Me))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (wanted.Length == 0) throw new InvalidOperationException("Lade mindestens einen Buddy ein");
         if (wanted.Length > CardRules.MaxPlayers - 1) throw new InvalidOperationException($"Höchstens {CardRules.MaxPlayers - 1} Mitspieler");
-        var view = await _connection.OpenCardTableAsync(wanted);
+        var view = await _connection.OpenCardTableAsync(wanted, game);
         Apply(view);
         var missing = CardTexts.Missing(view, wanted).Select(_directory.NameOf).ToList();
         if (missing.Count > 0)
@@ -105,6 +105,9 @@ public sealed class CardTables
     public Task PassAsync(Guid tableId) => _connection.PassTurnAsync(tableId);
 
     public Task CatchAsync(Guid tableId, string userId) => _connection.CatchLastBeanAsync(tableId, userId);
+
+    /// <summary>Blackjack: ziehen, bleiben, verdoppeln oder die nächste Runde geben lassen.</summary>
+    public Task BlackjackAsync(Guid tableId, BlackjackAction action) => _connection.BlackjackMoveAsync(tableId, action);
 
     /// <summary>Tisch verlassen (oder als Gastgeber die Lobby abräumen); ein vorbei-Tisch wird nur vergessen.</summary>
     public async Task LeaveAsync(Guid tableId)

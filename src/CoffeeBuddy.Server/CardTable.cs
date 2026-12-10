@@ -20,6 +20,8 @@ public sealed class CardTable
     private bool _hasDrawn;
     /// <summary>Hat zuletzt auf eine Karte gespielt, ohne zu rufen; bis der Nächste etwas tut.</summary>
     private string? _catchable;
+    /// <summary>Gesetzt, sobald ein Blackjack-Tisch startet.</summary>
+    private BlackjackGame? _blackjack;
 
     public sealed class Seat(string userId, string displayName, AvatarRecipe? avatar, bool joined)
     {
@@ -32,15 +34,22 @@ public sealed class CardTable
         public int Missed { get; set; }
     }
 
-    public CardTable(Guid id, string hostId, string hostName, AvatarRecipe? hostAvatar, DateTimeOffset now, Random random)
+    public CardTable(Guid id, string hostId, string hostName, AvatarRecipe? hostAvatar, DateTimeOffset now, Random random,
+        CardGame game = CardGame.Shedding)
     {
         Id = id;
         HostId = hostId;
+        Game = Enum.IsDefined(game) ? game : throw new HubException("Unbekanntes Spiel");
         _random = random;
         _seats.Add(new Seat(hostId, hostName, hostAvatar, joined: true));
         Deadline = now + CardRules.LobbyTime;
-        Log = $"{hostName} eröffnet den Kaffeeklatsch.";
+        Log = game == CardGame.Blackjack ? $"{hostName} eröffnet einen Blackjack-Tisch." : $"{hostName} eröffnet den Kaffeeklatsch.";
     }
+
+    public CardGame Game { get; }
+
+    /// <summary>Blackjack-Runde (Tests); null beim Ablegespiel oder vor dem Start.</summary>
+    public BlackjackGame? BlackjackRound => _blackjack;
 
     public Guid Id { get; }
     public string HostId { get; }
@@ -50,7 +59,7 @@ public sealed class CardTable
     public string Log { get; private set; }
     public string? WinnerId { get; private set; }
     public IReadOnlyList<Seat> Seats => _seats;
-    public string? CurrentId => Phase == TablePhase.Playing ? _seats[_current].UserId : null;
+    public string? CurrentId => Phase != TablePhase.Playing ? null : _blackjack is { } bj ? bj.CurrentId : _seats[_current].UserId;
 
     public bool Has(string userId) => Find(userId) is not null;
 
@@ -93,6 +102,14 @@ public sealed class CardTable
 
         var dropped = _seats.Where(s => !s.Joined).ToList();
         _seats.RemoveAll(s => !s.Joined);
+        if (Game == CardGame.Blackjack)
+        {
+            _blackjack = new BlackjackGame(_seats, _random);
+            Phase = TablePhase.Playing;
+            _blackjack.Deal(now);
+            SyncBlackjack();
+            return dropped;
+        }
         _deck.AddRange(CardRules.NewDeck());
         Shuffle(_deck);
         for (var round = 0; round < CardRules.HandSize; round++)
@@ -184,9 +201,28 @@ public sealed class CardTable
         Log = $"{seat.DisplayName} passt.";
     }
 
+    /// <summary>Blackjack: ziehen, bleiben, verdoppeln, nächste Runde.</summary>
+    public void Blackjack(string userId, BlackjackAction action, DateTimeOffset now)
+    {
+        if (Phase != TablePhase.Playing) throw new HubException(Phase == TablePhase.Lobby ? "Das Spiel hat noch nicht angefangen" : "Das Spiel ist vorbei");
+        var seat = Find(userId) ?? throw new HubException("Du sitzt nicht an diesem Tisch");
+        if (_blackjack is null) throw new HubException("Hier wird nicht Blackjack gespielt");
+        if (!Enum.IsDefined(action)) throw new HubException("Unbekannter Zug");
+        _blackjack.Act(userId, action, now);
+        if (action != BlackjackAction.NextRound) seat.Missed = 0;
+        SyncBlackjack();
+    }
+
+    private void SyncBlackjack()
+    {
+        Deadline = _blackjack!.Deadline;
+        Log = _blackjack.Log;
+    }
+
     /// <summary>„Erwischt!“: wer auf eine Karte gespielt hat, ohne zu rufen, zieht Strafkarten.</summary>
     public void Catch(string userId, string target)
     {
+        if (_blackjack is not null) throw new HubException("Hier wird Blackjack gespielt");
         var catcher = Find(userId) ?? throw new HubException("Du sitzt nicht an diesem Tisch");
         if (Phase != TablePhase.Playing) throw new HubException("Das Spiel läuft gerade nicht");
         if (Same(userId, target)) throw new HubException("Dich selbst kannst du nicht erwischen");
@@ -202,6 +238,18 @@ public sealed class CardTable
     public Seat? Timeout(DateTimeOffset now)
     {
         if (Phase != TablePhase.Playing || now < Deadline) return null;
+        if (_blackjack is not null)
+        {
+            var sleeper = _blackjack.Timeout(now) is { } id ? Find(id) : null;
+            if (sleeper is not null && ++sleeper.Missed >= CardRules.MaxMissedTurns)
+            {
+                Leave(sleeper.UserId, now);
+                Log = $"{sleeper.DisplayName} schläft am Tisch ein und muss gehen. " + Log;
+                return sleeper;
+            }
+            SyncBlackjack();
+            return null;
+        }
         var seat = _seats[_current];
         _catchable = null;
         if (!_hasDrawn) Give(seat, 1);
@@ -229,6 +277,21 @@ public sealed class CardTable
         _seats.RemoveAt(index);
         Log = $"{seat.DisplayName} verlässt den Tisch.";
         if (Phase != TablePhase.Playing) return;
+
+        if (_blackjack is not null)
+        {
+            // Blackjack geht auch allein gegen den Barista weiter
+            if (_seats.Count == 0)
+            {
+                Phase = TablePhase.Finished;
+                return;
+            }
+            var log = Log;
+            _blackjack.Remove(userId, now);
+            SyncBlackjack();
+            Log = log + " " + Log;
+            return;
+        }
 
         if (_seats.Count < CardRules.MinPlayers)
         {
@@ -259,6 +322,18 @@ public sealed class CardTable
     {
         var me = Find(userId);
         var onTurn = CurrentId is { } current && Same(current, userId);
+        if (Game == CardGame.Blackjack)
+        {
+            var bj = _blackjack?.View();
+            return new CardTableView(Id, HostId, Phase,
+                _seats.Select(s => new TableSeat(s.UserId, s.DisplayName, s.Avatar, s.Joined,
+                    bj?.Hands.FirstOrDefault(h => Same(h.UserId, s.UserId))?.Cards.Count ?? 0, false, false)).ToList(),
+                CurrentId, true, null, null, 0, [], false, Phase == TablePhase.Finished ? null : Deadline, Log, WinnerId)
+            {
+                Game = Game,
+                Blackjack = bj,
+            };
+        }
         return new CardTableView(Id, HostId, Phase,
             _seats.Select(s => new TableSeat(s.UserId, s.DisplayName, s.Avatar, s.Joined, s.Hand.Count,
                 s.Called && s.Hand.Count == 1, _catchable is not null && Same(_catchable, s.UserId))).ToList(),
@@ -271,6 +346,7 @@ public sealed class CardTable
 
     private Seat OnTurn(string userId)
     {
+        if (_blackjack is not null) throw new HubException("Hier wird Blackjack gespielt");
         if (Phase != TablePhase.Playing) throw new HubException(Phase == TablePhase.Lobby ? "Das Spiel hat noch nicht angefangen" : "Das Spiel ist vorbei");
         var seat = Find(userId) ?? throw new HubException("Du sitzt nicht an diesem Tisch");
         if (!ReferenceEquals(seat, _seats[_current])) throw new HubException($"{_seats[_current].DisplayName} ist dran");

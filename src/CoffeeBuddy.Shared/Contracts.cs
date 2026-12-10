@@ -398,6 +398,10 @@ public interface IBuddyHub
     /// <summary>Jemanden erwischen, der „Letzte Bohne!“ vergessen hat: er zieht <see cref="CardRules.CatchPenalty"/> Karten.</summary>
     Task CatchLastBean(Guid tableId, string userId);
     Task LeaveCardTable(Guid tableId);
+    /// <summary>Wie <see cref="OpenCardTable"/>, mit Wahl des Spiels (eigene Methode für ältere Server).</summary>
+    Task<CardTableView> OpenCardTableFor(string[] invited, CardGame game);
+    /// <summary>Blackjack: ziehen, bleiben, verdoppeln oder (nach der Abrechnung) die nächste Runde geben lassen.</summary>
+    Task BlackjackMove(Guid tableId, BlackjackAction action);
 }
 
 public interface IBuddyClient

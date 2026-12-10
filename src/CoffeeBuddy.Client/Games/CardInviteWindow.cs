@@ -14,6 +14,9 @@ public sealed class CardInviteWindow : Window
     private readonly CardTables _tables;
     private readonly Dictionary<string, CheckBox> _boxes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Button _invite = new() { Content = "Einladen", MinWidth = 110, IsDefault = true };
+    private readonly RadioButton _shedding = new() { Content = CardTexts.GameName(CardGame.Shedding), IsChecked = true, GroupName = "game", Margin = new Thickness(0, 0, 14, 0) };
+    private readonly RadioButton _blackjack = new() { Content = CardTexts.GameName(CardGame.Blackjack), GroupName = "game" };
+    private readonly TextBlock _gameHint = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 10) };
     private readonly TextBlock _error = new() { Foreground = new SolidColorBrush(Color.FromRgb(0xC8, 0x50, 0x4A)), TextWrapping = TextWrapping.Wrap };
 
     public CardInviteWindow(CardTables tables, IReadOnlyList<BuddyInfo> online, IReadOnlyCollection<string> preselected)
@@ -32,6 +35,16 @@ public sealed class CardInviteWindow : Window
         UseLayoutRounding = true;
 
         var card = new StackPanel { Width = 340 };
+        card.Children.Add(new TextBlock { Text = "WAS WIRD GESPIELT?", Style = (Style)Resources["Heading"] });
+        var games = new WrapPanel();
+        games.Children.Add(_shedding);
+        games.Children.Add(_blackjack);
+        card.Children.Add(games);
+        _gameHint.Style = (Style)Resources["Hint"];
+        _shedding.Checked += (_, _) => _gameHint.Text = CardTexts.GameHint(Game);
+        _blackjack.Checked += (_, _) => _gameHint.Text = CardTexts.GameHint(Game);
+        _gameHint.Text = CardTexts.GameHint(Game);
+        card.Children.Add(_gameHint);
         card.Children.Add(new TextBlock { Text = "WER SPIELT MIT?", Style = (Style)Resources["Heading"] });
         card.Children.Add(new TextBlock
         {
@@ -77,6 +90,8 @@ public sealed class CardInviteWindow : Window
         Validate();
     }
 
+    private CardGame Game => _blackjack.IsChecked == true ? CardGame.Blackjack : CardGame.Shedding;
+
     private List<string> Chosen => _boxes.Where(b => b.Value.IsChecked == true).Select(b => b.Key).ToList();
 
     private void Validate()
@@ -91,7 +106,7 @@ public sealed class CardInviteWindow : Window
         _invite.IsEnabled = false;
         try
         {
-            await _tables.OpenAsync(Chosen);
+            await _tables.OpenAsync(Chosen, Game);
             Close();
         }
         catch (Exception ex)

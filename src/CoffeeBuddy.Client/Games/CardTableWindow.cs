@@ -15,6 +15,7 @@ namespace CoffeeBuddy.Client.Games;
 /// Ein Kaffeeklatsch-Tisch: oben die Mitspieler (Avatar, Kartenzahl, wer dran ist), in der Mitte Stapel und Ablage,
 /// unten die eigene Hand. Lobby (Zusagen), Spiel und Ergebnis im selben Fenster; der Stand kommt vom Server über
 /// <see cref="CardTables"/>. Pixel-Optik wie die anderen Dialoge (<c>Theme/PixelTheme.xaml</c>).
+/// Beim Blackjack stehen statt Stapel und Hand die Karten des Baristas und die Hände aller in der Mitte.
 /// </summary>
 public sealed class CardTableWindow : Window
 {
@@ -26,6 +27,9 @@ public sealed class CardTableWindow : Window
     private static readonly Brush Cream = Frozen(0xF6, 0xEC, 0xD9);
     private static readonly Brush Turn = Frozen(0xF2, 0xC1, 0x4E);
     private static readonly Brush WishBack = Frozen(0x2B, 0x24, 0x33);
+    private static readonly Brush Paper = Frozen(0xFF, 0xFB, 0xF2);
+    private static readonly Brush Felt = Frozen(0x3F, 0x6B, 0x4A);
+    private static readonly Brush Win = Frozen(0x4E, 0x8A, 0x3A);
 
     private readonly CardTables _tables;
     private readonly SoundService? _sound;
@@ -37,6 +41,16 @@ public sealed class CardTableWindow : Window
     private PlayingCard? _wishCard;
 
     private readonly WrapPanel _seats = new() { HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel _middle = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 6) };
+    // Blackjack
+    private readonly StackPanel _blackjack = new() { Margin = new Thickness(0, 10, 0, 6) };
+    private readonly TextBlock _dealerInfo = new() { FontWeight = FontWeights.Bold, Foreground = Cream, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) };
+    private readonly StackPanel _dealerCards = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly WrapPanel _bjHands = new() { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly Button _hit = new() { Content = "Ziehen", Margin = new Thickness(0, 0, 8, 0), MinWidth = 90, ToolTip = "Noch eine Karte" };
+    private readonly Button _stand = new() { Content = "Bleiben", Margin = new Thickness(0, 0, 8, 0), MinWidth = 90, ToolTip = "Keine Karte mehr – der Barista ist dran, wenn alle fertig sind" };
+    private readonly Button _double = new() { Content = "Verdoppeln", Margin = new Thickness(0, 0, 8, 0), ToolTip = "Einsatz verdoppeln, genau eine Karte ziehen und bleiben" };
+    private readonly Button _nextRound = new() { Content = "Nächste Runde", Margin = new Thickness(0, 0, 8, 0), MinWidth = 120 };
     private readonly Dictionary<string, SeatChip> _chips = new(StringComparer.OrdinalIgnoreCase);
     private readonly Border _pile = new();
     private readonly TextBlock _pileCount = new() { Foreground = Muted, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
@@ -65,7 +79,7 @@ public sealed class CardTableWindow : Window
         _me = tables.Me;
         Resources.MergedDictionaries.Add((ResourceDictionary)Application.LoadComponent(Theme));
 
-        Title = $"Coffee Buddy – {CardTexts.Name}";
+        Title = view.Game == CardGame.Blackjack ? $"Coffee Buddy – {CardTexts.Name}: Blackjack" : $"Coffee Buddy – {CardTexts.Name}";
         SizeToContent = SizeToContent.Height;
         Width = ContentWidth + 36 + 16;
         ResizeMode = ResizeMode.CanMinimize;
@@ -82,7 +96,7 @@ public sealed class CardTableWindow : Window
         card.Children.Add(_seats);
 
         // Mitte: Stapel und Ablage
-        var middle = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 6) };
+        var middle = _middle;
         var pileColumn = new StackPanel { Margin = new Thickness(0, 0, 24, 0) };
         _pile.Child = CardBack();
         _pile.Cursor = Cursors.Hand;
@@ -100,6 +114,14 @@ public sealed class CardTableWindow : Window
         middle.Children.Add(dirColumn);
         card.Children.Add(middle);
 
+        // Blackjack: Barista oben auf grünem Filz, darunter die Hände
+        var dealer = new StackPanel();
+        dealer.Children.Add(_dealerInfo);
+        dealer.Children.Add(_dealerCards);
+        _blackjack.Children.Add(new Border { Background = Felt, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 6, 10, 10), HorizontalAlignment = HorizontalAlignment.Center, MinWidth = 260, Child = dealer });
+        _blackjack.Children.Add(_bjHands);
+        card.Children.Add(_blackjack);
+
         card.Children.Add(_status);
         card.Children.Add(_log);
         card.Children.Add(_error);
@@ -113,9 +135,14 @@ public sealed class CardTableWindow : Window
         _join.Style = (Style)Resources["PrimaryButton"];
         _join.Click += (_, _) => Run(() => _tables.AnswerAsync(_id, join: true));
         _again.Click += (_, _) => Again();
+        _hit.Style = _stand.Style = (Style)Resources["PrimaryButton"];
+        _hit.Click += (_, _) => Run(() => _tables.BlackjackAsync(_id, BlackjackAction.Hit));
+        _stand.Click += (_, _) => Run(() => _tables.BlackjackAsync(_id, BlackjackAction.Stand));
+        _double.Click += (_, _) => Run(() => _tables.BlackjackAsync(_id, BlackjackAction.Double));
+        _nextRound.Click += (_, _) => Run(() => _tables.BlackjackAsync(_id, BlackjackAction.NextRound));
         _leave.Click += (_, _) => Close();
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, -6) };
-        foreach (var b in new UIElement[] { _lastBean, _pass, _start, _join, _again, _leave }) buttons.Children.Add(b);
+        foreach (var b in new UIElement[] { _lastBean, _pass, _hit, _stand, _double, _nextRound, _start, _join, _again, _leave }) buttons.Children.Add(b);
         card.Children.Add(buttons);
 
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
@@ -126,7 +153,7 @@ public sealed class CardTableWindow : Window
         });
         head.Children.Add(new TextBlock
         {
-            Text = $"🃏 {CardTexts.Name}", FontSize = 12, Foreground = Frozen(0xB9, 0xA9, 0xC4),
+            Text = view.Game == CardGame.Blackjack ? $"🃏 {CardTexts.Name} · Blackjack" : $"🃏 {CardTexts.Name}", FontSize = 12, Foreground = Frozen(0xB9, 0xA9, 0xC4),
             Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
         });
         var root = new StackPanel { Margin = new Thickness(18, 12, 18, 6) };
@@ -206,6 +233,10 @@ public sealed class CardTableWindow : Window
         var myTurn = CardTexts.MyTurn(v, _me) && !_closed;
 
         RenderSeats(v);
+        var blackjack = v.Game == CardGame.Blackjack;
+        Show(_middle, !blackjack);
+        Show(_hand, !blackjack);
+        RenderBlackjack(v, myTurn);
 
         _pile.Visibility = _pileCount.Visibility = v.Phase == TablePhase.Lobby ? Visibility.Collapsed : Visibility.Visible;
         _pileCount.Text = $"{v.DrawPile} im Stapel";
@@ -248,6 +279,12 @@ public sealed class CardTableWindow : Window
         _start.IsEnabled = CardTexts.Joined(v) >= CardRules.MinPlayers && !_busy;
         Show(_join, !_closed && invite);
         Show(_again, v.Phase == TablePhase.Finished && v.Seats.Count > 1);
+        var mine = CardTexts.Hand(v, _me);
+        Show(_hit, blackjack && myTurn);
+        Show(_stand, blackjack && myTurn);
+        Show(_double, blackjack && myTurn && mine is { Cards.Count: 2 });
+        Show(_nextRound, blackjack && !_closed && v.Phase == TablePhase.Playing && v.Blackjack is { RoundOver: true });
+        _hit.IsEnabled = _stand.IsEnabled = _double.IsEnabled = _nextRound.IsEnabled = !_busy;
         _leave.Content = _closed || v.Phase == TablePhase.Finished ? "Schließen"
             : invite ? "Keine Zeit"
             : v.Phase == TablePhase.Lobby && host ? "Abräumen"
@@ -260,6 +297,11 @@ public sealed class CardTableWindow : Window
     private void Sounds(CardTableView? previous, CardTableView v)
     {
         if (previous is null) return;
+        if (v.Blackjack is { RoundOver: true } && previous.Blackjack is not { RoundOver: true } && CardTexts.Hand(v, _me)?.Result is { } result)
+        {
+            if (result != 0) _sound?.Play(result > 0 ? Jingle.Happy : Jingle.Sad);
+            return;
+        }
         if (v.Phase == TablePhase.Finished && previous.Phase != TablePhase.Finished)
             _sound?.Play(v.WinnerId is { } w && CardTexts.IsMe(w, _me) ? Jingle.Happy : Jingle.Sad);
         else if (CardTexts.MyTurn(v, _me) && !CardTexts.MyTurn(previous, _me))
@@ -292,6 +334,54 @@ public sealed class CardTableWindow : Window
                 _seats.Children.Add(chip.Root);
             }
             chip.Update(v, seat, _me, _closed);
+        }
+    }
+
+    private void RenderBlackjack(CardTableView v, bool myTurn)
+    {
+        if (v.Game != CardGame.Blackjack || v.Blackjack is not { } bj)
+        {
+            Show(_blackjack, false);
+            return;
+        }
+        Show(_blackjack, true);
+        _dealerInfo.Text = CardTexts.DealerInfo(bj);
+        _dealerCards.Children.Clear();
+        foreach (var c in bj.Dealer) _dealerCards.Children.Add(FrenchFace(c, large: true, first: _dealerCards.Children.Count == 0));
+
+        _bjHands.Children.Clear();
+        foreach (var hand in bj.Hands)
+        {
+            var isMe = CardTexts.IsMe(hand.UserId, _me);
+            var onTurn = v.CurrentId is { } c && CardTexts.IsMe(c, hand.UserId);
+            var box = new StackPanel();
+            box.Children.Add(new TextBlock
+            {
+                Text = isMe ? "Du" : CardTexts.NameOf(v, hand.UserId), FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 170,
+            });
+            var cards = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 4) };
+            foreach (var card in hand.Cards) cards.Children.Add(FrenchFace(card, large: false, first: cards.Children.Count == 0));
+            box.Children.Add(cards);
+            box.Children.Add(new TextBlock
+            {
+                Text = $"{CardTexts.HandInfo(hand)} · Einsatz {hand.Bet}", FontSize = 11, Foreground = hand.State == HandState.Bust ? Accent : Muted,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            });
+            if (hand.Result is { } r)
+                box.Children.Add(new TextBlock
+                {
+                    Text = $"{CardTexts.Result(r)} Bohnen", FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = r > 0 ? Win : r < 0 ? Accent : Muted,
+                });
+            _bjHands.Children.Add(new Border
+            {
+                Child = box, Padding = new Thickness(8, 4, 8, 6), Margin = new Thickness(4), MinWidth = 140,
+                BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(4),
+                BorderBrush = onTurn ? Turn : Brushes.Transparent,
+                Background = isMe ? Frozen(0xEA, 0xD9, 0xBD) : Brushes.Transparent,
+                Opacity = myTurn && !isMe ? 0.8 : 1,
+            });
         }
     }
 
@@ -359,7 +449,7 @@ public sealed class CardTableWindow : Window
         var others = _view.Seats.Where(s => !CardTexts.IsMe(s.UserId, _me)).Select(s => s.UserId).ToList();
         Run(async () =>
         {
-            await _tables.OpenAsync(others);
+            await _tables.OpenAsync(others, _view.Game);
             Close();
         });
     }
@@ -435,6 +525,39 @@ public sealed class CardTableWindow : Window
         };
     }
 
+    /// <summary>Französische Karte: weiß, ♥♦ rot, ♠♣ dunkel; verdeckt die Rückseite. Ab der zweiten etwas überlappend.</summary>
+    public static Border FrenchFace(FrenchCard card, bool large, bool first = true)
+    {
+        double w = large ? 54 : 42, h = large ? 78 : 60;
+        var margin = new Thickness(first ? 0 : (large ? -14 : -16), 0, 0, 0);
+        var shadow = new System.Windows.Media.Effects.DropShadowEffect { ShadowDepth = 2, BlurRadius = 0, Opacity = 0.35 };
+        if (card.Hidden)
+            return new Border
+            {
+                Width = w, Height = h, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(2), BorderBrush = Cream,
+                Background = WishBack, Margin = margin, Effect = shadow, ToolTip = "verdeckt",
+                Child = new TextBlock { Text = "☕", FontSize = large ? 22 : 16, Foreground = Cream, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            };
+        var color = card.Suit is Suit.Hearts or Suit.Diamonds ? Accent : Ink;
+        var grid = new Grid();
+        grid.Children.Add(new TextBlock
+        {
+            Text = BlackjackRules.RankName(card.Rank) + "\n" + BlackjackRules.SuitSymbol(card.Suit), FontSize = large ? 12 : 10, FontWeight = FontWeights.Bold,
+            Foreground = color, LineHeight = large ? 12 : 10, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(3, 2, 0, 0),
+        });
+        grid.Children.Add(new TextBlock
+        {
+            Text = BlackjackRules.SuitSymbol(card.Suit), FontSize = large ? 26 : 20, Foreground = color,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 8, 0, 0),
+        });
+        return new Border
+        {
+            Width = w, Height = h, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(2), BorderBrush = Ink,
+            Background = Paper, Child = grid, Margin = margin, Effect = shadow, ToolTip = BlackjackRules.Name(card),
+        };
+    }
+
     private static Border CardBack() => new()
     {
         Width = 66, Height = 96, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(3), BorderBrush = Cream,
@@ -495,8 +618,11 @@ public sealed class CardTableWindow : Window
             _frame.BorderBrush = onTurn ? Turn : Brushes.Transparent;
             _frame.Opacity = v.Phase == TablePhase.Lobby && !seat.Joined ? 0.55 : 1;
             Show(Catch, !closed && v.Phase == TablePhase.Playing && seat.Catchable && !isMe);
+            var result = v.Blackjack is { RoundOver: true } ? CardTexts.Hand(v, seat.UserId)?.Result : null;
             var anim = v.Phase == TablePhase.Finished && v.WinnerId is { } w
                 ? (CardTexts.IsMe(w, seat.UserId) ? "dance" : "sad")
+                : result > 0 ? "happy"
+                : result < 0 ? "sad"
                 : seat.Called ? "happy" : "idle";
             if (_avatar.Animation != anim) _avatar.Animation = anim;
         }
