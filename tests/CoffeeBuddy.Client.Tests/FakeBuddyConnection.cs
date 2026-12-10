@@ -91,13 +91,13 @@ public sealed class FakeBuddyConnection : IBuddyConnection
     /// <summary>Wirft bei allen Kaffeeklatsch-Methoden (z. B. „Server kann das noch nicht“); null = klappt.</summary>
     public Exception? CardFailure { get; set; }
 
-    public Task<CardTableView> OpenCardTableAsync(string[] invited)
+    public Task<CardTableView> OpenCardTableAsync(string[] invited, CardGame game = CardGame.Shedding)
     {
-        Record($"OpenCardTable {string.Join(",", invited)}");
+        Record($"OpenCardTable {string.Join(",", invited)}" + (game == CardGame.Shedding ? "" : $" {game}"));
         if (CardFailure is { } failure) return Task.FromException<CardTableView>(failure);
         return Task.FromResult(OpenCardTable?.Invoke(invited) ?? new CardTableView(Guid.NewGuid(), Me.UserId, TablePhase.Lobby,
             [new(Me.UserId, Me.DisplayName, null, true, 0, false, false), .. invited.Select(i => new TableSeat(i, i, null, false, 0, false, false))],
-            null, true, null, null, 0, [], false, DateTimeOffset.UtcNow + CardRules.LobbyTime, "", null));
+            null, true, null, null, 0, [], false, DateTimeOffset.UtcNow + CardRules.LobbyTime, "", null) { Game = game });
     }
 
     private Task Card(string call)
@@ -114,6 +114,7 @@ public sealed class FakeBuddyConnection : IBuddyConnection
     public Task PassTurnAsync(Guid tableId) => Card($"PassTurn {tableId}");
     public Task CatchLastBeanAsync(Guid tableId, string userId) => Card($"CatchLastBean {tableId} {userId}");
     public Task LeaveCardTableAsync(Guid tableId) => Card($"LeaveCardTable {tableId}");
+    public Task BlackjackMoveAsync(Guid tableId, BlackjackAction action) => Card($"BlackjackMove {tableId} {action}");
 
     public void RaiseCardTable(CardTableView view) => CardTableChanged?.Invoke(view);
     public void RaiseCardTableClosed(Guid tableId, string reason) => CardTableClosed?.Invoke(tableId, reason);

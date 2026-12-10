@@ -239,8 +239,10 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
             throw new InvalidOperationException($"Das Foto ist zu groß für diesen Server (höchstens {limit / 1024} KB).");
     }
 
-    public Task<CardTableView> OpenCardTableAsync(string[] invited) =>
-        WithGames(CardGameName, () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTable), invited));
+    /// <summary>Das Ablegespiel geht über die alte Methode, damit es auch mit Servern von 1.0.12 klappt.</summary>
+    public Task<CardTableView> OpenCardTableAsync(string[] invited, CardGame game = CardGame.Shedding) => game == CardGame.Shedding
+        ? WithGames(CardGameName, () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTable), invited))
+        : WithGames(BlackjackGameName, () => Hub.InvokeAsync<CardTableView>(nameof(IBuddyHub.OpenCardTableFor), invited, game));
 
     public Task AnswerCardTableAsync(Guid tableId, bool join) =>
         WithGames(CardGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.AnswerCardTable), tableId, join));
@@ -263,8 +265,11 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     public Task LeaveCardTableAsync(Guid tableId) =>
         WithGames(CardGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.LeaveCardTable), tableId));
 
+    public Task BlackjackMoveAsync(Guid tableId, BlackjackAction action) =>
+        WithGames(BlackjackGameName, () => Hub.InvokeAsync(nameof(IBuddyHub.BlackjackMove), tableId, action));
+
     private const string RpsGameName = "Schere, Stein, Papier", MogGameName = "Mogg-Battle", MogPhotoGameName = "Mogg-Battle mit Foto",
-        CardGameName = "Kaffeeklatsch";
+        CardGameName = "Kaffeeklatsch", BlackjackGameName = "Blackjack";
 
     private Task WithGames(string game, Func<Task> call) => WithGames(game, async () => { await call(); return true; });
 

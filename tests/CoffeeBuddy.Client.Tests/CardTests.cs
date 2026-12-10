@@ -73,6 +73,51 @@ public sealed class CardTextsTests
         Assert.Equal("0:00", CardTexts.Remaining(TimeSpan.FromSeconds(-3)));
         Assert.Equal("Bob, Carol und Dave", CardTexts.Join(["Bob", "Carol", "Dave"]));
     }
+
+    private static FrenchCard F(Suit suit, int rank) => new(0, suit, rank);
+
+    private static CardTableView Blackjack(string? current, bool roundOver, params BlackjackHand[] hands) =>
+        Tables.View(Id, "alice", TablePhase.Playing, [Tables.Seat("alice", cards: 2), Tables.Seat("bob", cards: 2)], current: current) with
+        {
+            Game = CardGame.Blackjack,
+            Blackjack = new BlackjackView(
+                roundOver ? [F(Suit.Spades, 10), F(Suit.Hearts, 9)] : [F(Suit.Spades, 10), new FrenchCard(-1, Suit.Spades, 0)],
+                roundOver ? 19 : null, hands, 3, roundOver),
+        };
+
+    [Fact]
+    public void Blackjack_Texts()
+    {
+        var alice = new BlackjackHand("alice", [F(Suit.Hearts, 10), F(Suit.Clubs, 6)], 16, HandState.Playing, 10, 90, null);
+        var bob = new BlackjackHand("bob", [F(Suit.Hearts, 1), F(Suit.Clubs, 13)], 21, HandState.Blackjack, 10, 100, null);
+        var view = Blackjack("alice", false, alice, bob);
+
+        Assert.Equal("Du bist dran: ziehen, bleiben oder verdoppeln?", CardTexts.Status(view, "alice"));
+        Assert.Equal("Alice ist dran …", CardTexts.Status(view, "bob"));
+        Assert.Equal("🫘 90", CardTexts.SeatInfo(view, view.Seats[0]));
+        Assert.Equal("Barista", CardTexts.DealerInfo(view.Blackjack!));
+        Assert.Equal("Blackjack!", CardTexts.HandInfo(bob));
+        Assert.Equal("16", CardTexts.HandInfo(alice));
+        Assert.Equal("überkauft (24)", CardTexts.HandInfo(alice with { Total = 24, State = HandState.Bust }));
+        Assert.Equal("bleibt bei 16", CardTexts.HandInfo(alice with { State = HandState.Stood }));
+        var three = alice with { Cards = [.. alice.Cards, F(Suit.Spades, 2)], Total = 18 };
+        Assert.Equal("Du bist dran: ziehen oder bleiben?", CardTexts.Status(Blackjack("alice", false, three, bob), "alice"));
+
+        var over = Blackjack(null, true, alice with { State = HandState.Stood, Result = -10, Balance = 80 }, bob with { Result = 15, Balance = 115 });
+        Assert.Equal("Barista: 19", CardTexts.DealerInfo(over.Blackjack!));
+        Assert.Equal("Du verlierst 10 Bohnen. Gleich wird neu gegeben …", CardTexts.Status(over, "alice"));
+        Assert.Equal("Du gewinnst 15 Bohnen! Gleich wird neu gegeben …", CardTexts.Status(over, "bob"));
+        Assert.Equal("+15", CardTexts.Result(15));
+        Assert.Equal("−10", CardTexts.Result(-10));
+        Assert.Equal("±0", CardTexts.Result(0));
+        Assert.Equal("Der Tisch ist abgeräumt.", CardTexts.Status(over with { Phase = TablePhase.Finished }, "alice"));
+
+        var lobby = Tables.View(Id, "alice", TablePhase.Lobby, [Tables.Seat("alice"), Tables.Seat("bob", false)]) with { Game = CardGame.Blackjack };
+        Assert.Equal("Alice lädt dich zum Blackjack ein – eine Runde gegen den Barista?", CardTexts.Invite(lobby, "bob"));
+        Assert.Equal("Alice hat dich eingeladen. Machst du mit?", CardTexts.Status(lobby, "bob"));
+        Assert.Equal("Blackjack", CardTexts.GameName(CardGame.Blackjack));
+        Assert.Contains("3:2", CardTexts.GameHint(CardGame.Blackjack));
+    }
 }
 
 public sealed class CardTablesTests : IDisposable
@@ -179,6 +224,17 @@ public sealed class CardTablesTests : IDisposable
         await _tables.LeaveAsync(over);
         Assert.DoesNotContain($"LeaveCardTable {over}", _f.Connection.Calls);
         Assert.Equal(2, closed);
+    }
+
+    [Fact]
+    public async Task Blackjack_OpenAndMoves_GoToTheServer()
+    {
+        var view = await _tables.OpenAsync(["bob"], CardGame.Blackjack);
+        Assert.Equal(CardGame.Blackjack, view.Game);
+        await _tables.BlackjackAsync(_id, BlackjackAction.Hit);
+        await _tables.BlackjackAsync(_id, BlackjackAction.NextRound);
+        Assert.Equal(["OpenCardTable bob Blackjack", $"BlackjackMove {_id} Hit", $"BlackjackMove {_id} NextRound"],
+            _f.Connection.Calls.Where(c => !c.StartsWith("Get")));
     }
 
     [Fact]

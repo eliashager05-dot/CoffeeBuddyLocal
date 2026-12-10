@@ -45,7 +45,7 @@ public sealed class CardTableService(
         lock (_lock) return _tables.GetValueOrDefault(tableId)?.Table;
     }
 
-    public async Task<CardTableView> Open(string from, string[]? invited)
+    public async Task<CardTableView> Open(string from, string[]? invited, CardGame game = CardGame.Shedding)
     {
         var host = registry.Find(from) ?? throw new HubException("Nicht angemeldet");
         var wanted = (invited ?? [])
@@ -61,7 +61,7 @@ public sealed class CardTableService(
         lock (_lock)
         {
             if (SeatedAt(host.UserId) is not null) throw new HubException("Du sitzt schon an einem Tisch");
-            var table = new CardTable(Guid.NewGuid(), host.UserId, host.DisplayName, host.Avatar, now, _random);
+            var table = new CardTable(Guid.NewGuid(), host.UserId, host.DisplayName, host.Avatar, now, _random, game);
             var entry = new Entry(table);
             var missing = new List<string>();
             foreach (var id in wanted)
@@ -83,7 +83,7 @@ public sealed class CardTableService(
             mine = table.View(host.UserId);
         }
         await SendAsync(box);
-        logger.LogInformation("{Host} eröffnet einen Kaffeeklatsch mit {Count} Einladungen", host.UserId, wanted.Count);
+        logger.LogInformation("{Host} eröffnet einen Kaffeeklatsch ({Game}) mit {Count} Einladungen", host.UserId, game, wanted.Count);
         return mine;
     }
 
@@ -107,6 +107,9 @@ public sealed class CardTableService(
     public Task Draw(string from, Guid tableId) => Change(tableId, (entry, now, _) => entry.Table.Draw(from, now));
 
     public Task Pass(string from, Guid tableId) => Change(tableId, (entry, now, _) => entry.Table.Pass(from, now));
+
+    public Task Blackjack(string from, Guid tableId, BlackjackAction action) =>
+        Change(tableId, (entry, now, _) => entry.Table.Blackjack(from, action, now));
 
     public Task Catch(string from, Guid tableId, string? target) =>
         Change(tableId, (entry, _, _) => entry.Table.Catch(from, target ?? ""));

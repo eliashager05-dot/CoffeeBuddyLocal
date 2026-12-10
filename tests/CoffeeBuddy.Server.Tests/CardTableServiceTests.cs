@@ -189,4 +189,32 @@ public class CardTableServiceTests : IDisposable
         Assert.Null(_service.Find(id));
         await Assert.ThrowsAsync<HubException>(() => _service.Draw("alice", id));
     }
+
+    [Fact]
+    public async Task Blackjack_DealsAndMoves_TimerDealsTheNextRound()
+    {
+        var view = await _service.Open("alice", ["bob"], CardGame.Blackjack);
+        Assert.Equal(CardGame.Blackjack, view.Game);
+        Assert.Equal(CardGame.Blackjack, Assert.Single(Views("bob")).Game);
+        await _service.Answer("bob", view.TableId, true);
+        await _service.Start("alice", view.TableId);
+
+        var table = _service.Find(view.TableId)!;
+        Assert.Equal(1, Views("bob")[^1].Blackjack!.Round);
+        await Assert.ThrowsAsync<HubException>(() => _service.Draw("alice", view.TableId));
+        for (var guard = 0; table.CurrentId is { } current && guard < 20; guard++)
+            await _service.Blackjack(current, view.TableId, BlackjackAction.Stand);
+        Assert.True(Views("alice")[^1].Blackjack!.RoundOver);
+        Assert.True(Views("bob")[^1].Blackjack!.RoundOver);
+
+        _time.Advance(BlackjackRules.RoundBreak);   // der Barista gibt von selbst neu
+        await Until(() => Views("bob")[^1].Blackjack!.Round == 2);
+        Assert.Equal(TablePhase.Playing, Views("bob")[^1].Phase);
+    }
+
+    private static async Task Until(Func<bool> done)
+    {
+        for (var i = 0; i < 200 && !done(); i++) await Task.Delay(10);
+        Assert.True(done());
+    }
 }

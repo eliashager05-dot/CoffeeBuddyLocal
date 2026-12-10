@@ -633,7 +633,7 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     /// Kaffeeklatsch: ein Tisch steht in einem Raum – im ersten, in dem alle Eingeladenen online sind. Gibt es keinen,
     /// wirft es verständlich. Mit nur einem Raum entscheidet der Server, wer dabei sein kann.
     /// </summary>
-    public async Task<CardTableView> OpenCardTableAsync(string[] invited)
+    public async Task<CardTableView> OpenCardTableAsync(string[] invited, CardGame game = CardGame.Shedding)
     {
         Member member;
         lock (_lock)
@@ -644,7 +644,7 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
                 : connected.FirstOrDefault(m => invited.All(id => m.Buddies.Any(b => b.Online && SameUser(b.UserId, id))))
                   ?? throw new InvalidOperationException("Ein Kaffeeklatsch geht nur mit Leuten, die im selben Raum online sind.");
         }
-        var view = await member.Connection.OpenCardTableAsync(invited);
+        var view = await member.Connection.OpenCardTableAsync(invited, game);
         lock (_lock) _tables.TryAdd(view.TableId, member);
         return view;
     }
@@ -657,6 +657,7 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     public Task PassTurnAsync(Guid tableId) => TableRoom(tableId).PassTurnAsync(tableId);
     public Task CatchLastBeanAsync(Guid tableId, string userId) => TableRoom(tableId).CatchLastBeanAsync(tableId, userId);
     public Task LeaveCardTableAsync(Guid tableId) => TableRoom(tableId).LeaveCardTableAsync(tableId);
+    public Task BlackjackMoveAsync(Guid tableId, BlackjackAction action) => TableRoom(tableId).BlackjackMoveAsync(tableId, action);
 
     /// <summary>Verbindung des Raums, aus dem eine Herausforderung kam (und vergessen); unbekannt = der erste Raum.</summary>
     private BuddyConnection RoomOf(Guid challengeId)
