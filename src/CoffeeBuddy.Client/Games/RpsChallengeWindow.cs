@@ -67,10 +67,11 @@ public sealed class RpsChallengeWindow : Window
         {
             Text = "Bleibt geheim, bis die andere Person gewählt hat.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4),
         }));
-        var hands = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        // Drei gleich breite Spalten: alle Hände in einer Zeile.
+        var hands = new System.Windows.Controls.Primitives.UniformGrid { Columns = RpsTexts.All.Count, Rows = 1, Margin = new Thickness(0, 0, -6, 8) };
         foreach (var hand in RpsTexts.All)
         {
-            var radio = new RadioButton { Content = RpsTexts.Button(hand), GroupName = "hand", FontSize = 15 };
+            var radio = new RadioButton { Content = RpsTexts.Button(hand), GroupName = "hand", HorizontalAlignment = HorizontalAlignment.Stretch };
             radio.Checked += (_, _) => Validate();
             _hands[hand] = radio;
             hands.Children.Add(radio);
