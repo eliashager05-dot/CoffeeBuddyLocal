@@ -19,7 +19,8 @@ public sealed class OnlineBuddiesMenu(
     UserActions actions,
     MessageComposer composer,
     RpsComposer? games = null,
-    MogBattles? mogs = null) : ITrayMenuContributor
+    MogBattles? mogs = null,
+    IMogPhotoPicker? photos = null) : ITrayMenuContributor
 {
     public int Order => TrayMenuOrder.Buddies;
 
@@ -57,11 +58,7 @@ public sealed class OnlineBuddiesMenu(
             if (games is not null)
                 children.Add(new MenuNode($"{RpsTexts.Name} …") { Click = () => games.Challenge(buddy.UserId) });
             if (mogs is not null)
-                children.Add(new MenuNode($"💪 {MogTexts.Name}")
-                {
-                    ToolTip = "Jawline gegen Jawline – wer moggt wen?",
-                    Click = () => _ = actions.RunAsync("Herausforderung nicht verschickt", () => mogs.ChallengeAsync(buddy.UserId)),
-                });
+                children.Add(MogEntry(mogs, buddy.UserId));
             children.Add(MenuNode.Separator);
             children.Add(new MenuNode(muted ? "Stumm aufheben" : "Stummschalten")
             {
@@ -75,5 +72,33 @@ public sealed class OnlineBuddiesMenu(
             });
         }
         return nodes;
+    }
+
+    /// <summary>„Mogg-Battle“: mit Avatar oder – wenn Fotos gehen – als Untermenü auch mit eigenem Foto.</summary>
+    private MenuNode MogEntry(MogBattles mogs, string buddy)
+    {
+        const string failed = "Herausforderung nicht verschickt";
+        if (photos is null)
+            return new MenuNode($"💪 {MogTexts.Name}")
+            {
+                ToolTip = MogTexts.ChallengeTip,
+                Click = () => _ = actions.RunAsync(failed, () => mogs.ChallengeAsync(buddy)),
+            };
+        return new MenuNode($"💪 {MogTexts.Name}")
+        {
+            ToolTip = MogTexts.ChallengeTip,
+            Children =
+            [
+                new(MogTexts.WithAvatar) { Click = () => _ = actions.RunAsync(failed, () => mogs.ChallengeAsync(buddy)) },
+                new(MogTexts.WithPhoto)
+                {
+                    ToolTip = MogTexts.PhotoTip,
+                    Click = () => _ = actions.RunAsync(failed, async () =>
+                    {
+                        if (photos.Pick() is { } photo) await mogs.ChallengeAsync(buddy, photo: photo);
+                    }),
+                },
+            ],
+        };
     }
 }

@@ -258,6 +258,39 @@ public partial class OverlayWindow : Window
     }
 
     private void OnAcceptClick(object sender, RoutedEventArgs e) => Answer(ResponseKind.Accept, null);
+
+    /// <summary>
+    /// Mogg-Battle: Foto wählen (owner = dieses Fenster); null = abgebrochen. Ist es gesetzt, gibt es „📷 Mit Foto“.
+    /// Fehler meldet der Aufrufer selbst und liefert dann null.
+    /// </summary>
+    public Func<Window, byte[]?>? PickMogPhoto
+    {
+        get => _pickMogPhoto;
+        set
+        {
+            _pickMogPhoto = value;
+            MogPhotoButton.Visibility = value is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+    private Func<Window, byte[]?>? _pickMogPhoto;
+
+    /// <summary>Mogg-Battle mit Foto angenommen (statt <see cref="Responded"/>).</summary>
+    public event Action<byte[]>? MogPhotoChosen;
+
+    private void OnMogPhotoClick(object sender, RoutedEventArgs e) => AcceptWithPhoto();
+
+    /// <summary>Foto wählen und damit annehmen; während der Dialog offen ist, wartet der Avatar.</summary>
+    internal void AcceptWithPhoto()
+    {
+        if (_item.Mode != OverlayMode.Mog || _pickMogPhoto is not { } pick || _choreographer is not { } c || !c.Pause()) return;
+        var photo = pick(this);
+        if (photo is null)
+        {
+            c.Resume();
+            return;
+        }
+        if (c.Respond(ResponseKind.Accept)) MogPhotoChosen?.Invoke(photo);
+    }
     private void OnDeclineClick(object sender, RoutedEventArgs e) => Answer(ResponseKind.Decline, null);
 
     private void OnOkClick(object sender, RoutedEventArgs e) => _choreographer?.Dismiss();

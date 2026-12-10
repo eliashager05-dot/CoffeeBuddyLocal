@@ -166,6 +166,31 @@ public sealed class OverlayChoreographer : IDisposable
     }
 
     /// <summary>
+    /// Mogg-Battle: ein Foto wird gewählt (Datei-Dialog) – so lange läuft keine Zeit ab. Danach <see cref="Respond"/>
+    /// oder, wenn abgebrochen, <see cref="Resume"/>. Nur im Idle wirksam.
+    /// </summary>
+    public bool Pause()
+    {
+        lock (_lock)
+        {
+            if (Phase != OverlayPhase.Idle || Mode != OverlayMode.Mog) return false;
+            StopIdleTimers();
+        }
+        return true;
+    }
+
+    /// <summary>Nach <see cref="Pause"/>: die Zeit läuft wieder von vorn.</summary>
+    public void Resume()
+    {
+        lock (_lock)
+        {
+            if (Phase != OverlayPhase.Idle || Mode != OverlayMode.Mog) return;
+            StopIdleTimers();
+            _timeoutTimer = Once(Timeout, OnTimeout);
+        }
+    }
+
+    /// <summary>
     /// Herausforderung entschieden: der Avatar spielt <paramref name="emotion"/>, die Blase (jetzt mit dem Ergebnis) bleibt
     /// stehen; danach wie bei einer Nachricht bis „OK“ oder Zeitablauf.
     /// </summary>

@@ -53,6 +53,10 @@ public interface IBuddyConnection
     Task<MogChallenge> ChallengeMogAsync(string target, string text);
     /// <summary>Mogg-Battle annehmen oder kneifen; liefert den Ausgang.</summary>
     Task<MogResult> AnswerMogAsync(Guid challengeId, bool accept);
+    /// <summary>Mogg-Battle mit Foto statt Avatar; wirft verständlich, wenn der Server das noch nicht kann.</summary>
+    Task<MogChallenge> ChallengeMogWithImageAsync(string target, string text, byte[] image);
+    /// <summary>Mogg-Battle mit Foto statt Avatar annehmen.</summary>
+    Task<MogResult> AnswerMogWithImageAsync(Guid challengeId, byte[] image);
     /// <summary>Ändert den Anzeigenamen; ist die Verbindung offen, meldet sich der Client damit neu an.</summary>
     Task SetDisplayNameAsync(string displayName);
     Task SetPresenceAsync(PresenceState state);

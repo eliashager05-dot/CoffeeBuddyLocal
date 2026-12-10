@@ -100,6 +100,8 @@
             <StackPanel x:Name="MogButtons" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0"
                         Visibility="Collapsed">
                 <Button Content="💪 Annehmen" Style="{StaticResource AcceptButton}" Click="OnAcceptClick" />
+                <Button x:Name="MogPhotoButton" Content="📷 Mit Foto" Style="{StaticResource PixelButton}" Click="OnMogPhotoClick"
+                        Visibility="Collapsed" />
                 <Button Content="Kneifen" ToolTip="Ablehnen" Style="{StaticResource DeclineButton}" Click="OnDeclineClick" />
             </StackPanel>
             <StackPanel x:Name="ReminderButtons" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0"

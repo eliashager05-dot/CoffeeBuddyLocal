@@ -33,19 +33,22 @@ public static class ImageFiles
         Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Datei lesen und versandfertig machen. Wirft <see cref="InvalidOperationException"/> mit lesbarer Meldung.</summary>
-    public static byte[] FromFile(string path)
+    /// <param name="maxSide">Längste Seite nach dem Verkleinern (höchstens <see cref="MaxSide"/>).</param>
+    public static byte[] FromFile(string path, int maxSide = MaxSide)
     {
         var info = new FileInfo(path);
         if (!info.Exists) throw new InvalidOperationException("Die Datei gibt es nicht (mehr).");
         if (info.Length > MaxFileBytes) throw new InvalidOperationException($"Die Datei ist zu groß (höchstens {MaxFileBytes / 1024 / 1024} MB).");
-        return FromBytes(File.ReadAllBytes(path));
+        return FromBytes(File.ReadAllBytes(path), maxSide);
     }
 
     /// <summary>Dateiinhalt versandfertig machen.</summary>
-    public static byte[] FromBytes(byte[] data)
+    /// <param name="maxSide">Längste Seite nach dem Verkleinern (höchstens <see cref="MaxSide"/>).</param>
+    public static byte[] FromBytes(byte[] data, int maxSide = MaxSide)
     {
         if (Images.Format(data) == "gif" && data.Length <= Images.MaxBytes) return data; // bleibt animiert
-        return Encode(Decode(data) ?? throw new InvalidOperationException("Das Bild kann Coffee Buddy nicht lesen."));
+        return Encode(Decode(data) ?? throw new InvalidOperationException("Das Bild kann Coffee Buddy nicht lesen."),
+            Math.Clamp(maxSide, MinSide, MaxSide));
     }
 
     /// <summary>Bild (z. B. aus der Zwischenablage) versandfertig machen.</summary>
@@ -83,10 +86,10 @@ public static class ImageFiles
         }
     }
 
-    private static byte[] Encode(BitmapSource source)
+    private static byte[] Encode(BitmapSource source, int maxSide = MaxSide)
     {
         if (source.PixelWidth <= 0 || source.PixelHeight <= 0) throw new InvalidOperationException("Das Bild ist leer.");
-        for (var side = MaxSide; side >= MinSide; side = side * 3 / 4)
+        for (var side = maxSide; side >= MinSide; side = side * 3 / 4)
         {
             var (pixels, width, height) = Pixels(source, side);
             var stride = width * 4;

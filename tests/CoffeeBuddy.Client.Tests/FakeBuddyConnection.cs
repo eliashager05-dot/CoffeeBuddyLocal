@@ -64,6 +64,25 @@ public sealed class FakeBuddyConnection : IBuddyConnection
             "bob", "Bob", null, accept ? MogScores.Challenger : null, Me.UserId, Me.DisplayName, null, accept ? MogScores.Me : null));
     }
 
+    /// <summary>Wirft bei den Foto-Methoden (z. B. „Server kann das noch nicht“); null = klappt.</summary>
+    public Exception? MogPhotoFailure { get; set; }
+
+    public Task<MogChallenge> ChallengeMogWithImageAsync(string target, string text, byte[] image)
+    {
+        Record($"ChallengeMogWithImage {target} {text} {image.Length}");
+        if (MogPhotoFailure is { } failure) return Task.FromException<MogChallenge>(failure);
+        return Task.FromResult(new MogChallenge(Guid.NewGuid(), Me.UserId, Me.DisplayName, null, target, text,
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow + Mog.Validity) { FromImage = image });
+    }
+
+    public Task<MogResult> AnswerMogWithImageAsync(Guid challengeId, byte[] image)
+    {
+        Record($"AnswerMogWithImage {challengeId} {image.Length}");
+        if (MogPhotoFailure is { } failure) return Task.FromException<MogResult>(failure);
+        return Task.FromResult(new MogResult(challengeId, MogEnd.Played,
+            "bob", "Bob", null, MogScores.Challenger, Me.UserId, Me.DisplayName, null, MogScores.Me) { OpponentImage = image });
+    }
+
     public void RaiseMogChallenge(MogChallenge challenge) => MogChallengeReceived?.Invoke(challenge);
     public void RaiseMogResult(MogResult result) => MogResultReceived?.Invoke(result);
 

@@ -210,7 +210,32 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     public Task<MogResult> AnswerMogAsync(Guid challengeId, bool accept) =>
         WithGames(MogGameName, () => Hub.InvokeAsync<MogResult>(nameof(IBuddyHub.AnswerMog), challengeId, accept));
 
-    private const string RpsGameName = "Schere, Stein, Papier", MogGameName = "Mogg-Battle";
+    public Task<MogChallenge> ChallengeMogWithImageAsync(string target, string text, byte[] image) =>
+        WithGames(MogPhotoGameName, async () =>
+        {
+            await CheckImageLimitAsync(image);
+            return await Hub.InvokeAsync<MogChallenge>(nameof(IBuddyHub.ChallengeMogWithImage), target, text, image);
+        });
+
+    public Task<MogResult> AnswerMogWithImageAsync(Guid challengeId, byte[] image) =>
+        WithGames(MogPhotoGameName, async () =>
+        {
+            await CheckImageLimitAsync(image);
+            return await Hub.InvokeAsync<MogResult>(nameof(IBuddyHub.AnswerMogWithImage), challengeId, image);
+        });
+
+    /// <summary>
+    /// Erst fragen: ein Server vor 1.0.6 kennt Bilder nicht und würde die große Nachricht mit Verbindungsabbruch quittieren
+    /// (seine unbekannte Methode landet in <see cref="WithGames{T}"/>).
+    /// </summary>
+    private async Task CheckImageLimitAsync(byte[] image)
+    {
+        var limit = await Hub.InvokeAsync<int>(nameof(IBuddyHub.GetImageLimit));
+        if (image.Length > limit)
+            throw new InvalidOperationException($"Das Foto ist zu groß für diesen Server (höchstens {limit / 1024} KB).");
+    }
+
+    private const string RpsGameName = "Schere, Stein, Papier", MogGameName = "Mogg-Battle", MogPhotoGameName = "Mogg-Battle mit Foto";
 
     /// <summary>Ein älterer Server kennt die Spiel-Methoden nicht: dann eine verständliche Meldung statt der von SignalR.</summary>
     /// <remarks>

@@ -50,8 +50,9 @@ public sealed record OverlayItem(BuddyRequest Request, bool IsLocal = false, Res
         new(request, isLocal) { Mode = OverlayMode.Challenge, Text = text };
 
     /// <param name="request">Id = Id der Herausforderung; Absender = Herausforderer.</param>
-    public static OverlayItem ForMog(BuddyRequest request, string text, bool isLocal = false) =>
-        new(request, isLocal) { Mode = OverlayMode.Mog, Text = text };
+    /// <param name="image">Foto, mit dem der Herausforderer antritt (in der Sprechblase); null = sein Avatar.</param>
+    public static OverlayItem ForMog(BuddyRequest request, string text, bool isLocal = false, byte[]? image = null) =>
+        new(request, isLocal) { Mode = OverlayMode.Mog, Text = text, Image = image };
 
     /// <summary>Beschriftung des „Antworten“-Buttons (z. B. „Revanche“); null = „Antworten“.</summary>
     public string? ReplyLabel { get; init; }

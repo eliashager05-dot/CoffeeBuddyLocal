@@ -152,7 +152,11 @@ public record MogChallenge(
     string ToUserId,
     string Text,
     DateTimeOffset At,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt)
+{
+    /// <summary>Foto statt Avatar (<see cref="Images"/>); null = es tritt der Avatar an.</summary>
+    public byte[]? FromImage { get; init; }
+}
 
 /// <summary>Wertung eines Avatars im Mogg-Battle, je Kategorie in Zehnteln von 1,0 bis 10,0.</summary>
 public record MogScore(int Jawline, int Profile, int HunterEyes, int Aura)
@@ -174,6 +178,12 @@ public record MogResult(
     AvatarRecipe? OpponentAvatar,
     MogScore? OpponentScore)
 {
+    /// <summary>Foto, mit dem der Herausforderer antritt (nur wenn gespielt); null = sein Avatar.</summary>
+    public byte[]? ChallengerImage { get; init; }
+
+    /// <summary>Foto, mit dem der Herausgeforderte antritt (nur wenn gespielt); null = sein Avatar.</summary>
+    public byte[]? OpponentImage { get; init; }
+
     /// <summary>Wer moggt; null bei Gleichstand oder wenn nicht gespielt wurde.</summary>
     public string? WinnerId => (ChallengerScore, OpponentScore) is ({ } c, { } o) && c.Total != o.Total
         ? (c.Total > o.Total ? ChallengerId : OpponentId)
@@ -194,6 +204,7 @@ public static class Mog
     /// <summary>
     /// Vermisst einen Avatar: vor allem Tagesform (Zufall), dazu ein paar Boni aus dem Aussehen –
     /// ein Bart betont die Jawline, eine Tolle das Seitenprofil, eine Sonnenbrille macht Hunter-Eyes, eine Krone Aura.
+    /// Fotos (und fehlende Avatare) werden ohne Boni vermessen: <paramref name="avatar"/> = null.
     /// </summary>
     public static MogScore Measure(AvatarRecipe? avatar, Random random)
     {
@@ -361,6 +372,13 @@ public interface IBuddyHub
     Task<MogChallenge> ChallengeMog(string target, string text);
     /// <summary>Mogg-Battle annehmen oder kneifen; liefert den Ausgang (angenommen: mit Wertung beider).</summary>
     Task<MogResult> AnswerMog(Guid challengeId, bool accept);
+    /// <summary>
+    /// Wie <see cref="ChallengeMog"/>, aber mit Foto statt Avatar (<see cref="Images"/>); eigene Methode, damit ältere
+    /// Clients und Server nicht brechen.
+    /// </summary>
+    Task<MogChallenge> ChallengeMogWithImage(string target, string text, byte[] image);
+    /// <summary>Mogg-Battle mit Foto statt Avatar annehmen (<see cref="Images"/>).</summary>
+    Task<MogResult> AnswerMogWithImage(Guid challengeId, byte[] image);
 }
 
 public interface IBuddyClient

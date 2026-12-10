@@ -26,6 +26,7 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter, Games.I
     private readonly Games.RpsComposer? _rps;
     private readonly Games.MogBattles? _mogs;
     private readonly Games.IMogArena? _arena;
+    private readonly Games.IMogPhotoPicker? _photos;
     /// <summary>Im Overlay beantwortete Herausforderungen, solange ihr Fenster offen ist (sie sind dann nicht mehr in <see cref="Games.RpsGames"/>).</summary>
     private readonly HashSet<Guid> _answering = [];
     private OverlayWindow? _window;
@@ -44,8 +45,10 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter, Games.I
         Games.RpsGames? games = null,
         Games.RpsComposer? rps = null,
         Games.MogBattles? mogs = null,
-        Games.IMogArena? arena = null)
+        Games.IMogArena? arena = null,
+        Games.IMogPhotoPicker? photos = null)
     {
+        _photos = photos;
         _mogs = mogs;
         _arena = arena;
         _games = games;
@@ -79,11 +82,12 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter, Games.I
 
     /// <summary>Mogg-Battle als Avatar-Overlay mit „Annehmen“ und „Kneifen“.</summary>
     public void PresentChallenge(MogChallenge challenge) =>
-        _queue.Enqueue(OverlayItem.ForMog(RequestOf(challenge), Games.MogTexts.Challenge(challenge)));
+        _queue.Enqueue(OverlayItem.ForMog(RequestOf(challenge), Games.MogTexts.Challenge(challenge), image: challenge.FromImage));
 
     /// <summary>Debug: Mogg-Battle, das nur lokal existiert; angenommen öffnet sich die Arena mit ausgewürfelten Werten.</summary>
     public void PresentMogLocal(MogChallenge challenge) =>
-        _queue.Enqueue(OverlayItem.ForMog(RequestOf(challenge), Games.MogTexts.Challenge(challenge), isLocal: true));
+        _queue.Enqueue(OverlayItem.ForMog(RequestOf(challenge), Games.MogTexts.Challenge(challenge), isLocal: true,
+            image: challenge.FromImage));
 
     private static BuddyRequest RequestOf(MogChallenge c) =>
         new(c.Id, "none", c.FromUserId, c.FromDisplayName, c.FromAvatar, c.At, c.ExpiresAt);
@@ -137,6 +141,11 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter, Games.I
             var window = new OverlayWindow(item, request.FromAvatar?.Sanitize() ?? new AvatarRecipe(),
                 item.Text ?? TrayNotificationPresenter.Text(request, _types), _time, _sound);
             window.Responded += (kind, minutes) => OnResponded(item, kind, minutes);
+            if (item.Mode == OverlayMode.Mog && _photos is not null && (_mogs is not null || item.IsLocal))
+            {
+                window.PickMogPhoto = PickPhoto;
+                window.MogPhotoChosen += photo => AnswerMog(item, true, photo);
+            }
             window.HandChosen += hand => _ = OnHandChosenAsync(window, item, hand);
             window.ReplyRequested += () =>
             {
@@ -218,24 +227,44 @@ public sealed class OverlayRequestPresenter : IIncomingRequestPresenter, Games.I
     }
 
     /// <summary>Mogg-Battle im Overlay beantwortet: angenommen öffnet sich (über <see cref="Games.MogBattles.Decided"/>) die Arena.</summary>
-    private void AnswerMog(OverlayItem item, bool accept)
+    private void AnswerMog(OverlayItem item, bool accept, byte[]? photo = null)
     {
         if (item.IsLocal)
         {
-            if (accept) _arena?.Show(LocalMogResult(item));
+            if (accept) _arena?.Show(LocalMogResult(item, photo));
             return;
         }
         if (_mogs is null) return;
-        _ = _actions.RunAsync("Antwort nicht verschickt", () => _mogs.AnswerAsync(item.Request.Id, accept));
+        _ = _actions.RunAsync("Antwort nicht verschickt", () => _mogs.AnswerAsync(item.Request.Id, accept, photo));
     }
 
-    /// <summary>Debug: beide Seiten werden ausgewürfelt (der Herausforderer mit seinem Avatar, ich ohne).</summary>
-    private static MogResult LocalMogResult(OverlayItem item)
+    /// <summary>Foto fürs Mogg-Battle; Fehler (kein lesbares Bild …) als Benachrichtigung, dann null.</summary>
+    private byte[]? PickPhoto(Window owner)
+    {
+        try
+        {
+            return _photos?.Pick(owner);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.IO.IOException or UnauthorizedAccessException
+                                       or NotSupportedException)
+        {
+            _logger.LogWarning(ex, "Foto fürs Mogg-Battle nicht geladen");
+            _notifier.Notify("Foto nicht geladen", RequestTexts.Error(ex));
+            return null;
+        }
+    }
+
+    /// <summary>Debug: beide Seiten werden ausgewürfelt (der Herausforderer mit seinem Avatar oder Foto, ich ohne Avatar).</summary>
+    private static MogResult LocalMogResult(OverlayItem item, byte[]? photo)
     {
         var r = item.Request;
         return new MogResult(r.Id, MogEnd.Played,
-            r.FromUserId, r.FromDisplayName, r.FromAvatar, Mog.Measure(r.FromAvatar, Random.Shared),
-            "me", "Ich", null, Mog.Measure(null, Random.Shared));
+            r.FromUserId, r.FromDisplayName, r.FromAvatar, Mog.Measure(item.Image is null ? r.FromAvatar : null, Random.Shared),
+            "me", "Ich", null, Mog.Measure(null, Random.Shared))
+        {
+            ChallengerImage = item.Image,
+            OpponentImage = photo,
+        };
     }
 
     private static void OnUi(Action action) => Application.Current?.Dispatcher.BeginInvoke(action);

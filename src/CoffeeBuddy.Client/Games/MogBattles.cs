@@ -67,25 +67,44 @@ public sealed class MogBattles
     }
 
     /// <summary>Fordert heraus und meldet es dem Absender; Fehler (nicht erreichbar, alter Server) werden geworfen.</summary>
-    public async Task<MogChallenge> ChallengeAsync(string target, string text = "")
+    /// <param name="photo">Foto statt Avatar (versandfertig, <see cref="IMogPhotoPicker"/>); null = der Avatar tritt an.</param>
+    public async Task<MogChallenge> ChallengeAsync(string target, string text = "", byte[]? photo = null)
     {
         var body = text.Trim();
         if (string.IsNullOrWhiteSpace(target)) throw new InvalidOperationException("Wähle einen Buddy aus");
         if (body.Length > BuddyMessage.MaxTextLength) throw new InvalidOperationException($"Höchstens {BuddyMessage.MaxTextLength} Zeichen");
-        var challenge = await _connection.ChallengeMogAsync(target, body);
+        var challenge = photo is null
+            ? await _connection.ChallengeMogAsync(target, body)
+            : await _connection.ChallengeMogWithImageAsync(target, body, photo);
         var (title, message) = MogTexts.Sent(_directory.NameOf(target));
         _notifier.Notify(title, message);
         return challenge;
     }
 
     /// <summary>Annehmen oder kneifen; angenommen kommt das Ergebnis zusätzlich über <see cref="Decided"/> (die Arena öffnet sich).</summary>
-    public async Task<MogResult> AnswerAsync(Guid challengeId, bool accept)
+    /// <param name="photo">Nur beim Annehmen: Foto statt Avatar; null = der Avatar tritt an.</param>
+    public async Task<MogResult> AnswerAsync(Guid challengeId, bool accept, byte[]? photo = null)
     {
+        if (!accept && photo is not null) throw new ArgumentException("Ein Foto gibt es nur beim Annehmen", nameof(photo));
         // Gleich aus der Liste: auch wenn der Server sie nicht mehr kennt, ist sie vorbei.
-        bool removed;
-        lock (_lock) removed = _open.Remove(challengeId);
-        if (removed) Changed?.Invoke();
-        var result = await _connection.AnswerMogAsync(challengeId, accept);
+        MogChallenge? taken;
+        lock (_lock) _open.Remove(challengeId, out taken);
+        if (taken is not null) Changed?.Invoke();
+        MogResult result;
+        try
+        {
+            result = photo is null
+                ? await _connection.AnswerMogAsync(challengeId, accept)
+                : await _connection.AnswerMogWithImageAsync(challengeId, photo);
+        }
+        catch (InvalidOperationException) when (photo is not null && taken is not null)
+        {
+            // Foto ging nicht (zu groß, Server zu alt): die Herausforderung ist noch offen, mit Avatar geht's weiter.
+            bool back;
+            lock (_lock) back = _open.TryAdd(challengeId, taken);
+            if (back) Changed?.Invoke();
+            throw;
+        }
         if (result.End == MogEnd.Played) Decided?.Invoke(result);
         return result;
     }

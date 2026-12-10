@@ -9,9 +9,10 @@ namespace CoffeeBuddy.Client.Games;
 
 /// <summary>
 /// „Herausforderungen“ (nur wenn es offene gibt): je Herausforderung an mich zu Schere, Stein, Papier die drei Hände und
-/// „Ablehnen“, je Mogg-Battle „Annehmen“ und „Kneifen“.
+/// „Ablehnen“, je Mogg-Battle „Annehmen“ (wenn Fotos gehen, auch „Mit Foto annehmen“) und „Kneifen“.
 /// </summary>
-public sealed class RpsMenu(RpsGames games, UserActions actions, TimeProvider time, MogBattles? mogs = null) : ITrayMenuContributor
+public sealed class RpsMenu(RpsGames games, UserActions actions, TimeProvider time, MogBattles? mogs = null,
+    IMogPhotoPicker? photos = null) : ITrayMenuContributor
 {
     public int Order => TrayMenuOrder.OpenChallenges;
 
@@ -46,6 +47,11 @@ public sealed class RpsMenu(RpsGames games, UserActions actions, TimeProvider ti
                         Children =
                         [
                             new(MogTexts.Accept) { Click = () => AnswerMog(challenge.Id, true) },
+                            .. (photos is null ? (MenuNode[])[] : [new(MogTexts.AcceptWithPhoto)
+                            {
+                                ToolTip = MogTexts.PhotoTip,
+                                Click = () => AnswerMogWithPhoto(challenge.Id),
+                            }]),
                             new(MogTexts.Decline) { Click = () => AnswerMog(challenge.Id, false) },
                         ],
                     }),
@@ -56,6 +62,12 @@ public sealed class RpsMenu(RpsGames games, UserActions actions, TimeProvider ti
 
     private void AnswerMog(Guid challengeId, bool accept) =>
         _ = actions.RunAsync("Antwort nicht verschickt", () => mogs!.AnswerAsync(challengeId, accept));
+
+    private void AnswerMogWithPhoto(Guid challengeId) =>
+        _ = actions.RunAsync("Antwort nicht verschickt", async () =>
+        {
+            if (photos!.Pick() is { } photo) await mogs!.AnswerAsync(challengeId, true, photo);
+        });
 
     private void Answer(Guid challengeId, RpsHand? hand) =>
         _ = actions.RunAsync("Antwort nicht verschickt", () => games.AnswerAsync(challengeId, hand));
@@ -71,6 +83,7 @@ public static class GamesServiceCollectionExtensions
         services.TryAddSingleton<IRpsPresenter, TrayRpsPresenter>();
         services.AddSingleton<RpsNotifications>();
         services.AddSingleton<MogBattles>();
+        services.TryAddSingleton<IMogPhotoPicker, FileMogPhotoPicker>();
         services.TryAddSingleton<IMogPresenter, TrayMogPresenter>();
         services.AddSingleton<IMogArena, MogArenaPresenter>();
         services.AddSingleton<MogNotifications>();

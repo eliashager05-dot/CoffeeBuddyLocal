@@ -169,6 +169,28 @@ public sealed class MultiRoomTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task MogWithPhotos_AcrossRooms_BothPhotosReachAlice()
+    {
+        var challenges = new List<MogChallenge>();
+        var results = new List<MogResult>();
+        _carol.Connection.MogChallengeReceived += c => { lock (challenges) challenges.Add(c); };
+        _alice.Connection.MogResultReceived += r => { lock (results) results.Add(r); };
+        byte[] alicePhoto = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+        byte[] carolPhoto = [0xFF, 0xD8, 0xFF, 4, 5, 6];
+
+        var sent = await _alice.Connection.ChallengeMogWithImageAsync("carol", "", alicePhoto);
+        await Until(() => { lock (challenges) return challenges.Count == 1; }, "Carol ist herausgefordert");
+        Assert.Equal(alicePhoto, challenges[0].FromImage);
+
+        var answer = await _carol.Connection.AnswerMogWithImageAsync(sent.Id, carolPhoto);
+        Assert.Equal(MogEnd.Played, answer.End);
+
+        await Until(() => { lock (results) return results.Count == 1; }, "Alice kennt das Ergebnis");
+        Assert.Equal(alicePhoto, results[0].ChallengerImage);
+        Assert.Equal(carolPhoto, results[0].OpponentImage);
+    }
+
+    [Fact]
     public async Task Rps_SameServerRoomTwice_ArrivesOnce()
     {
         var url = _server.Server.BaseAddress.ToString();
