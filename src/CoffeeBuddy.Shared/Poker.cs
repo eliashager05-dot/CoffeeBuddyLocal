@@ -44,9 +44,10 @@ public record PokerHand(PokerHandRank Rank, IReadOnlyList<int> Values, IReadOnly
 /// <param name="LastAction">„Mitgehen“, „Erhöht auf 40“ … (in dieser Hand).</param>
 /// <param name="Won">Gewinn aus dieser Hand (wenn sie vorbei ist).</param>
 /// <param name="HandName">Was er im Showdown zeigt.</param>
-/// <param name="Rebuys">Wie oft er schon nachgekauft hat.</param>
+/// <param name="Rebuys">Wie oft er schon nachgekauft hat (ältere Server; heute scheidet aus, wer pleite ist).</param>
+/// <param name="Out">Pleite und ausgeschieden: schaut nur noch zu (fehlt bei älteren Servern).</param>
 public record PokerSeat(string UserId, int Stack, int Bet, bool Folded, bool AllIn, IReadOnlyList<FrenchCard> Cards,
-    string? LastAction, int Won, string? HandName, int Rebuys);
+    string? LastAction, int Won, string? HandName, int Rebuys, bool Out = false);
 
 /// <param name="Hand">Nummer der Hand.</param>
 /// <param name="Pot">Alles, was in dieser Hand gesetzt wurde (auch in der laufenden Setzrunde).</param>
@@ -70,7 +71,7 @@ public record PokerView(
 
 /// <summary>
 /// Texas Hold'em um Spaß-Bohnen, No Limit: zwei eigene Karten, fünf Gemeinschaftskarten, die beste Hand aus fünf
-/// gewinnt. Wer keine Bohnen mehr hat, kauft zur nächsten Hand automatisch nach.
+/// gewinnt. Der Flop liegt gleich offen. Wer keine Bohnen mehr hat, scheidet aus; wer zuletzt noch Bohnen hat, gewinnt.
 /// </summary>
 public static class PokerRules
 {

@@ -179,7 +179,7 @@ public sealed partial class CardTableWindow
                 var pill = new Border
                 {
                     Background = ChipBrush, BorderBrush = Ink, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(9), Padding = new Thickness(6, 0, 6, 1),
-                    Child = new TextBlock { Text = $"🪙 {seat.Bet}", FontWeight = FontWeights.Bold, FontSize = 12 },
+                    Child = BetLabel(seat.Bet),
                 };
                 pill.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 Canvas.SetLeft(pill, bx - pill.DesiredSize.Width / 2);
@@ -210,7 +210,8 @@ public sealed partial class CardTableWindow
             _myCards.Children.Add(face);
         }
         var hand = CardTexts.MyPokerHand(p, _me);
-        _myHand.Text = mine is null || mine.Cards.Count == 0 ? "Du bist in der nächsten Hand dabei."
+        _myHand.Text = mine is { Out: true } ? "Ausgeschieden – du schaust zu."
+            : mine is null || mine.Cards.Count == 0 ? "Du bist in der nächsten Hand dabei."
             : mine.Folded ? $"Gepasst{(hand.Length > 0 ? $" ({hand})" : "")}"
             : hand.Length > 0 ? $"Deine Hand: {hand}" : "";
         _myHand.Foreground = mine is { Won: > 0 } ? Win : Ink;
@@ -277,13 +278,28 @@ public sealed partial class CardTableWindow
         return box;
     }
 
+    /// <summary>Einsatz: ein gezeichneter Chip und die Zahl (Münz-Emojis kann WPF nicht darstellen).</summary>
+    private static FrameworkElement BetLabel(int bet)
+    {
+        var chip = new Grid { Width = 13, Height = 13, Margin = new Thickness(0, 1, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        chip.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Frozen(0xC0, 0x39, 0x2B), Stroke = Ink, StrokeThickness = 1.5 });
+        chip.Children.Add(new System.Windows.Shapes.Ellipse
+        {
+            Margin = new Thickness(3), Stroke = Brushes.White, StrokeThickness = 1.5, StrokeDashArray = [1.2, 1.2],
+        });
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(chip);
+        row.Children.Add(new TextBlock { Text = bet.ToString(), FontWeight = FontWeights.Bold, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+        return row;
+    }
+
     private void UpdateSeatBox(CardTableView v, PokerView p, PokerSeatBox box, PokerSeat seat)
     {
         var isMe = CardTexts.IsMe(seat.UserId, _me);
         var onTurn = v.CurrentId is { } c && CardTexts.IsMe(c, seat.UserId);
         box.Name.Text = isMe ? "Du" : CardTexts.NameOf(v, seat.UserId);
-        box.Stack.Text = $"🫘 {seat.Stack}" + (seat.Rebuys > 0 ? $"  ({seat.Rebuys}× nachgekauft)" : "");
-        box.Stack.ToolTip = seat.Rebuys > 0 ? $"Hat {seat.Rebuys}× {PokerRules.StartStack} Bohnen nachgekauft" : null;
+        box.Stack.Text = seat.Out ? "ausgeschieden" : CardTexts.Beans(seat.Stack) + (seat.Rebuys > 0 ? $"  ({seat.Rebuys}× nachgekauft)" : "");
+        box.Stack.ToolTip = seat.Out ? "Pleite – schaut nur noch zu" : seat.Rebuys > 0 ? $"Hat {seat.Rebuys}× {PokerRules.StartStack} Bohnen nachgekauft" : null;
         var blind = CardTexts.IsMe(seat.UserId, p.SmallBlindId ?? "") ? "SB" : CardTexts.IsMe(seat.UserId, p.BigBlindId ?? "") ? "BB" : null;
         box.Action.Text = p.HandOver && seat.Won > 0 ? $"🏆 +{seat.Won}" + (seat.HandName is { } hn ? $" · {hn}" : "")
             : seat.HandName ?? seat.LastAction ?? (seat.AllIn ? "All-in" : blind ?? "");
@@ -293,8 +309,8 @@ public sealed partial class CardTableWindow
         box.Frame.BorderThickness = new Thickness(onTurn || p.HandOver && seat.Won > 0 ? 3 : 2);
         box.Frame.Background = isMe ? Frozen(0xEA, 0xD9, 0xBD) : Paper;
         // Gepasst: blass, aber der Kasten bleibt deckend (sonst scheint der Filz durch)
-        box.Frame.Child.Opacity = box.Cards.Opacity = seat.Folded ? 0.45 : 1;
-        var anim = p.HandOver && seat.Won > 0 ? "happy" : seat.Folded ? "sad" : "idle";
+        box.Frame.Child.Opacity = box.Cards.Opacity = seat.Out ? 0.35 : seat.Folded ? 0.45 : 1;
+        var anim = p.HandOver && seat.Won > 0 ? "happy" : seat.Folded || seat.Out ? "sad" : "idle";
         if (box.Avatar.Animation != anim) box.Avatar.Animation = anim;
 
         box.Cards.Children.Clear();

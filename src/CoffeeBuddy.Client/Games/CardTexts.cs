@@ -101,7 +101,7 @@ public static class CardTexts
         CardGame.Durak => $"2–{DurakRules.MaxPlayers} Leute, 36 Karten, ein Trumpf. Angreifen, schlagen oder aufnehmen – wer am Ende noch Karten hat, ist der Durak.",
         CardGame.TicTacToe => "Zu zweit: drei in einer Reihe gewinnt. Danach gibt's Revanche, der Spielstand läuft mit.",
         CardGame.Saboteur => $"{SaboteurRules.MinPlayers}–{SaboteurRules.MaxPlayers} Leute laufen durch die Rösterei (WASD/Pfeiltasten) und erledigen Aufgaben. Ein Saboteur macht heimlich Kollegen koffeinfrei und verschwindet durch die Lüftung. Findet ihn in der Krisensitzung!",
-        CardGame.Poker => $"Texas Hold'em für {PokerRules.MinPlayers}–{PokerRules.MaxPlayers} Leute: zwei eigene Karten, fünf in der Mitte, die beste Hand aus fünf gewinnt. {PokerRules.StartStack} Spaß-Bohnen zum Start, Blinds {PokerRules.SmallBlind}/{PokerRules.BigBlind}, wer pleite ist, kauft nach.",
+        CardGame.Poker => $"Texas Hold'em für {PokerRules.MinPlayers}–{PokerRules.MaxPlayers} Leute: zwei eigene Karten, fünf in der Mitte, die beste Hand aus fünf gewinnt. {PokerRules.StartStack} Spaß-Bohnen zum Start, Blinds {PokerRules.SmallBlind}/{PokerRules.BigBlind}, wer pleite ist, scheidet aus – wer am Ende alle Bohnen hat, gewinnt.",
         CardGame.Slots => $"Spielautomat mit 5 Walzen und 10 Linien – allein oder nebeneinander. Die Goldene Bohne ersetzt alles; ab 3 Bohnen gibt es {SlotRules.FreeSpins} Freispiele mit einem Spezialsymbol, das sich ausbreitet. Gewinne im Risiko verdoppeln. {SlotRules.StartBalance} Spaß-Bohnen zum Start.",
         _ => "Sorte oder Wert ablegen – wer zuerst alle Karten los ist, gewinnt.",
     };
@@ -174,7 +174,7 @@ public static class CardTexts
         _ => "±0",
     };
 
-    public static string Beans(int count) => $"🫘 {count}";
+    public static string Beans(int count) => $"{count} Bohnen";
 
     /// <summary>Barista-Zeile: Summe erst, wenn die verdeckte Karte aufgedeckt ist.</summary>
     public static string DealerInfo(BlackjackView bj) => bj.DealerTotal switch
@@ -229,7 +229,10 @@ public static class CardTexts
         if (view.Poker is not { } p) return view.Phase == TablePhase.Finished ? "Der Pokertisch ist abgeräumt." : "";
         var seat = PokerSeat(view, me);
         if (view.Phase == TablePhase.Finished)
-            return view.WinnerId is { } w && IsMe(w, me) ? $"Alle anderen sind gegangen – du gehst mit {seat?.Stack ?? 0} Bohnen nach Hause." : "Der Pokertisch ist abgeräumt.";
+            return view.WinnerId is { } w
+                ? IsMe(w, me) ? $"🏆 Gewonnen! Du gehst mit {seat?.Stack ?? 0} Bohnen nach Hause." : $"{NameOf(view, w)} gewinnt das Pokerspiel."
+                : "Der Pokertisch ist abgeräumt.";
+        if (seat is { Out: true }) return "Du bist pleite und ausgeschieden – schau zu, wer gewinnt.";
         if (p.HandOver)
             return seat is { Won: > 0 } ? $"🏆 Du gewinnst {seat.Won} Bohnen! Gleich kommt die nächste Hand …" : "Gleich kommt die nächste Hand …";
         if (seat is null || seat.Cards.Count == 0) return "Du bist bei der nächsten Hand dabei.";
@@ -376,7 +379,7 @@ public static class CardTexts
         TablePhase.Lobby => seat.Joined ? "dabei ✓" : "wartet …",
         _ when view.Game == CardGame.Blackjack => Hand(view, seat.UserId) is { } h ? Beans(h.Balance) : "",
         _ when view.Game == CardGame.Poker => PokerSeat(view, seat.UserId) is { } ps
-            ? Beans(ps.Stack) + (ps.Folded ? " · passt" : ps.AllIn ? " · all-in" : "")
+            ? ps.Out ? "ausgeschieden" : Beans(ps.Stack) + (ps.Folded ? " · passt" : ps.AllIn ? " · all-in" : "")
             : "",
         _ when view.Game == CardGame.Slots => view.Slots?.Players.FirstOrDefault(p => IsMe(p.UserId, seat.UserId)) is { } sp
             ? Beans(sp.Balance) + (sp.FreeSpinsLeft > 0 ? " · Freispiele" : "")

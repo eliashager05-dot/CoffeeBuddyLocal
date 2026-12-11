@@ -94,7 +94,7 @@ public sealed class CardTextsTests
 
         Assert.Equal("Du bist dran: ziehen, bleiben oder verdoppeln?", CardTexts.Status(view, "alice"));
         Assert.Equal("Alice ist dran …", CardTexts.Status(view, "bob"));
-        Assert.Equal("🫘 90", CardTexts.SeatInfo(view, view.Seats[0]));
+        Assert.Equal("90 Bohnen", CardTexts.SeatInfo(view, view.Seats[0]));
         Assert.Equal("Barista", CardTexts.DealerInfo(view.Blackjack!));
         Assert.Equal("Blackjack!", CardTexts.HandInfo(bob));
         Assert.Equal("16", CardTexts.HandInfo(alice));
@@ -252,8 +252,17 @@ public sealed class CardTextsTests
             CardTexts.Status(view with { CurrentId = null, Poker = Poker(true, 0, mine with { Won = 60 }, PSeat("bob")) }, "alice"));
         Assert.Equal("Paar Damen", CardTexts.MyPokerHand(view.Poker!, "alice"));
         Assert.Equal("", CardTexts.MyPokerHand(view.Poker!, "bob"));   // verdeckt
-        Assert.Equal("🫘 980 · passt", CardTexts.SeatInfo(view with { Poker = Poker(false, 20, mine, PSeat("bob", folded: true)) }, seats[1]));
+        Assert.Equal("980 Bohnen · passt", CardTexts.SeatInfo(view with { Poker = Poker(false, 20, mine, PSeat("bob", folded: true)) }, seats[1]));
         Assert.Equal("Flop", CardTexts.StageName(PokerStage.Flop));
+
+        // Turnier: wer pleite ist, scheidet aus und schaut zu
+        var busted = PSeat("bob", stack: 0) with { Out = true };
+        Assert.Equal("ausgeschieden", CardTexts.SeatInfo(view with { Poker = Poker(false, 20, mine, busted) }, seats[1]));
+        Assert.Equal("Du bist pleite und ausgeschieden – schau zu, wer gewinnt.",
+            CardTexts.Status(view with { CurrentId = "alice", Poker = Poker(false, 20, mine, busted) }, "bob"));
+        var over = view with { Phase = TablePhase.Finished, CurrentId = null, WinnerId = "alice", Poker = Poker(true, 0, mine with { Stack = 2000 }, busted) };
+        Assert.Equal("🏆 Gewonnen! Du gehst mit 2000 Bohnen nach Hause.", CardTexts.Status(over, "alice"));
+        Assert.Equal("Alice gewinnt das Pokerspiel.", CardTexts.Status(over, "bob"));
 
         var lobby = Tables.View(Id, "alice", TablePhase.Lobby, [Tables.Seat("alice"), Tables.Seat("bob", false)]) with { Game = CardGame.Poker };
         Assert.Contains("Poker", CardTexts.Invite(lobby, "bob"));
@@ -286,7 +295,7 @@ public sealed class CardTextsTests
         Assert.StartsWith("Neue Tüte", CardTexts.Status(view with { Slots = Slot() with { NewBag = true } }, "alice"));
         Assert.Equal("Die Automaten sind aus. Du gehst mit 500 Bohnen nach Hause.", CardTexts.Status(view with { Phase = TablePhase.Finished, Slots = Slot() }, "alice"));
 
-        Assert.Equal("🫘 620 · Freispiele", CardTexts.SeatInfo(view with { Slots = Slot() }, seats[1]));
+        Assert.Equal("620 Bohnen · Freispiele", CardTexts.SeatInfo(view with { Slots = Slot() }, seats[1]));
         var wins = Slot(win: 52) with
         {
             Lines = [new SlotLineWin(2, SlotSymbol.MokaPot, 3, 40)], ScatterWin = 2, Grid = [.. Enumerable.Repeat(SlotSymbol.GoldenBean, 3), .. Enumerable.Repeat(SlotSymbol.Sugar, 12)],
