@@ -4,9 +4,10 @@ using Microsoft.AspNetCore.SignalR;
 namespace CoffeeBuddy.Server;
 
 /// <summary>
-/// Nachrichten mit Emotion an bestimmte Buddies. Anders als Anfragen nichts Dringendes: zugestellt wird nur an
-/// Freie, Beschäftigte und Abwesende verpassen sie (kein Puffer, nichts gespeichert). Stummgeschaltete bekommen
-/// nichts, der Absender sieht sie aber als erreicht.
+/// Nachrichten mit Emotion an bestimmte Buddies. Anders als Anfragen nichts Dringendes: zugestellt wird an Freie und
+/// Beschäftigte (automatisch „im Meeting“ heißt oft nur Mikrofon an, z. B. im Discord-Sprachkanal, oder ein Spiel im
+/// Vollbild); wer „Nicht stören“ oder abwesend ist, verpasst sie (kein Puffer, nichts gespeichert). Stummgeschaltete
+/// bekommen nichts, der Absender sieht sie aber als erreicht.
 /// </summary>
 public class MessageService(
     PresenceRegistry registry,
@@ -49,7 +50,7 @@ public class MessageService(
         foreach (var id in recipients)
         {
             var buddy = registry.Find(id);
-            if (buddy is not { Online: true } || RequestService.Effective(buddy.Presence, now) != PresenceKind.Free)
+            if (buddy is not { Online: true } || !Accepts(RequestService.Effective(buddy.Presence, now)))
             {
                 notReached.Add(buddy?.UserId ?? id);
                 continue;
@@ -71,4 +72,7 @@ public class MessageService(
             image is null ? "" : $", Bild {image.Length / 1024} KB", recipients.Count);
         return new MessageResult(notReached);
     }
+
+    /// <summary>Nur „Nicht stören“ und abwesend halten Nachrichten fern.</summary>
+    internal static bool Accepts(PresenceKind kind) => kind is PresenceKind.Free or PresenceKind.Busy;
 }

@@ -60,7 +60,7 @@ public class MessageServiceTests
     }
 
     [Fact]
-    public async Task Send_OfflineUnknownAwayAndBusy_AreNotReached()
+    public async Task Send_OfflineUnknownAwayAndDoNotDisturb_AreNotReached()
     {
         _registry.SetPresence("carol", new PresenceState(PresenceKind.Away, null));
         _registry.SetPresence("erin", new PresenceState(PresenceKind.DoNotDisturb, Start.AddMinutes(30)));
@@ -71,6 +71,20 @@ public class MessageServiceTests
         Assert.Single(Received("bob"));
         Assert.Empty(Received("carol"));
         Assert.Empty(Received("erin"));
+    }
+
+    [Fact]
+    public async Task Send_ToBusy_IsDelivered()
+    {
+        // Automatisch „im Meeting“: Mikrofon an (Discord-Sprachkanal) oder Spiel im Vollbild.
+        _registry.SetPresence("bob", new PresenceState(PresenceKind.Busy, null));
+        _registry.SetPresence("carol", new PresenceState(PresenceKind.Busy, Start.AddMinutes(30)));
+
+        var result = await _service.SendMessage("alice", ["bob", "carol"], Emotion.Happy, "hi");
+
+        Assert.Empty(result.NotReached);
+        Assert.Single(Received("bob"));
+        Assert.Single(Received("carol"));
     }
 
     [Fact]
