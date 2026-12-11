@@ -32,6 +32,8 @@ public interface IBuddyConnection
     event Action<CardTableView>? CardTableChanged;
     /// <summary>Kaffeeklatsch: der Tisch ist für mich zu (Id, Grund).</summary>
     event Action<Guid, string>? CardTableClosed;
+    /// <summary>Kaffeebar: jemand hat bestellt (für sich, für jemanden oder eine Runde).</summary>
+    event Action<IReadOnlyList<BarOrder>>? DrinksServed;
 
     Task<IReadOnlyList<RequestType>> GetRequestTypesAsync();
     /// <param name="targets">null = alle</param>
@@ -82,6 +84,10 @@ public interface IBuddyConnection
     Task SlotMoveAsync(Guid tableId, SlotMove move);
     /// <summary>Poker: passen, schieben, mitgehen, erhöhen, all-in.</summary>
     Task PokerMoveAsync(Guid tableId, PokerMove move);
+    /// <summary>Kaffeebar: volle Gläser; wirft verständlich, wenn der Server noch keine Kaffeebar hat.</summary>
+    Task<IReadOnlyList<BarOrder>> GetBarAsync();
+    /// <summary>Kaffeebar: bestellen für sich, für jemanden oder eine Runde (<see cref="BarRules.Round"/>).</summary>
+    Task<IReadOnlyList<BarOrder>> OrderDrinkAsync(Guid orderId, string forUserId, string drinkId);
     /// <summary>Ändert den Anzeigenamen; ist die Verbindung offen, meldet sich der Client damit neu an.</summary>
     Task SetDisplayNameAsync(string displayName);
     Task SetPresenceAsync(PresenceState state);

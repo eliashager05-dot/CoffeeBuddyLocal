@@ -269,6 +269,32 @@ public class BuddyHubTests(HubFactory factory) : IClassFixture<HubFactory>
     }
 
     [Fact]
+    public async Task Bar_OrderReachesEveryoneInTheRoom_AndSnapshotKeepsIt()
+    {
+        await using var alice = Connect();
+        await using var bob = Connect();
+        var bobSaw = new List<BarOrder>();
+        bob.On<IReadOnlyList<BarOrder>>(nameof(IBuddyClient.DrinksServed), o => { lock (bobSaw) bobSaw.AddRange(o); });
+        await alice.StartAsync();
+        await bob.StartAsync();
+        await alice.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("alice-bar", "Alice"));
+        await bob.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), new Profile("bob-bar", "Bob"));
+
+        var id = Guid.NewGuid();
+        var served = await alice.InvokeAsync<IReadOnlyList<BarOrder>>(nameof(IBuddyHub.OrderDrink), id, "bob-bar", "beer");
+        var order = Assert.Single(served);
+        Assert.Equal(("bob-bar", "alice-bar", "Alice", "beer", id), (order.ForUserId, order.FromUserId, order.FromDisplayName, order.DrinkId, order.OrderId));
+
+        await Until(() => { lock (bobSaw) return bobSaw.Count == 1; });
+        lock (bobSaw) Assert.Equal(order, bobSaw[0]);
+        var bar = await bob.InvokeAsync<IReadOnlyList<BarOrder>>(nameof(IBuddyHub.GetBar));
+        Assert.Contains(order, bar);
+
+        var error = await Assert.ThrowsAsync<HubException>(() => alice.InvokeAsync<IReadOnlyList<BarOrder>>(nameof(IBuddyHub.OrderDrink), Guid.NewGuid(), "bob-bar", "pizza"));
+        Assert.Contains("gibt es an der Bar nicht", error.Message);
+    }
+
+    [Fact]
     public async Task Blackjack_OverTheWire_EnumsAndViewsArrive()
     {
         await using var alice = Connect();

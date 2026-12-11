@@ -71,4 +71,14 @@ public sealed class AvatarFrameCache(int capacity = 2000)
         bitmap.Freeze();
         return bitmap;
     }
+
+    /// <summary>Nur ein Gegenstand (<see cref="RigRenderer.RenderItem"/>), <paramref name="scale"/>-fach vergrößert; null, wenn es kein Bild gibt.</summary>
+    public static BitmapSource? RenderItem(string id, int scale = 1, bool sticker = true)
+    {
+        if (RigRenderer.RenderItem(id, out var w, out var h, sticker) is not { } rgba) return null;
+        var pixels = PixelScaler.Scale(PixelScaler.RgbaToBgra(rgba), w, h, scale);
+        var bitmap = BitmapSource.Create(w * scale, h * scale, 96, 96, PixelFormats.Bgra32, null, pixels, w * scale * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
 }

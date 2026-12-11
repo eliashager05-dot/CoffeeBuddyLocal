@@ -49,6 +49,48 @@ public static partial class RigRenderer
         return data;
     }
 
+    /// <summary>
+    /// Nur ein Gegenstand, ohne Figur (z. B. Getränkekarte der Kaffeebar): RGBA mit transparentem Hintergrund und – wie die
+    /// Figur – weißem 1-Pixel-Rand. Null für unbekannte Gegenstände und Werkzeuge ohne eigenes Bild (Lichtschwert, Angel).
+    /// </summary>
+    public static byte[]? RenderItem(string id, out int width, out int height, bool sticker = true)
+    {
+        width = height = 0;
+        if (!Items.TryGetValue(id, out var item) || item.Tool || item.Grid.Length == 0) return null;
+        var pad = sticker ? 1 : 0;
+        int w = item.Grid.Max(r => r.Length) + 2 * pad, h = item.Grid.Length + 2 * pad;
+        var t = new int[w * h];
+        for (var r = 0; r < item.Grid.Length; r++)
+            for (var c = 0; c < item.Grid[r].Length; c++)
+                if (item.Key.TryGetValue(item.Grid[r][c], out var k) && k != 0) t[(r + pad) * w + c + pad] = k;
+        var pal = Palette(DefaultColors, null);
+        var data = new byte[w * h * 4];
+        for (var p = 0; p < w * h; p++)
+        {
+            var c = t[p];
+            if (c == 0) continue;
+            var rgb = c >= 64 ? FxRgb[c - 64] : pal[(c - 1) >> 3][(c - 1) & 7];
+            data[p * 4] = ClampByte(rgb[0]); data[p * 4 + 1] = ClampByte(rgb[1]); data[p * 4 + 2] = ClampByte(rgb[2]); data[p * 4 + 3] = 255;
+        }
+        if (sticker)
+            for (var y = 0; y < h; y++)
+                for (var x = 0; x < w; x++)
+                {
+                    if (t[y * w + x] != 0) continue;
+                    var hit = false;
+                    for (var dy = -1; dy <= 1 && !hit; dy++)
+                        for (var dx = -1; dx <= 1; dx++)
+                        {
+                            int nx = x + dx, ny = y + dy;
+                            if ((dx != 0 || dy != 0) && nx >= 0 && ny >= 0 && nx < w && ny < h && t[ny * w + nx] != 0) { hit = true; break; }
+                        }
+                    if (hit) { var p = (y * w + x) * 4; data[p] = data[p + 1] = data[p + 2] = data[p + 3] = 255; }
+                }
+        width = w;
+        height = h;
+        return data;
+    }
+
     /// <summary>Uint8ClampedArray-Zuweisung: runden (half-to-even) und auf 0..255 klemmen.</summary>
     private static byte ClampByte(double v) => (byte)Math.Clamp(Math.Round(v, MidpointRounding.ToEven), 0, 255);
 

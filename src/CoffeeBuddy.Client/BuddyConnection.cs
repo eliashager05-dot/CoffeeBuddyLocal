@@ -91,6 +91,7 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         hub.On<MogResult>(nameof(IBuddyClient.ReceiveMogResult), r => MogResultReceived?.Invoke(r));
         hub.On<CardTableView>(nameof(IBuddyClient.CardTableChanged), v => CardTableChanged?.Invoke(v));
         hub.On<Guid, string>(nameof(IBuddyClient.CardTableClosed), (id, reason) => CardTableClosed?.Invoke(id, reason));
+        hub.On<IReadOnlyList<BarOrder>>(nameof(IBuddyClient.DrinksServed), o => DrinksServed?.Invoke(o));
 
         hub.Reconnecting += _ => { SetStatus(ConnectionStatus.Connecting); return Task.CompletedTask; };
         hub.Reconnected += async _ => await JoinAsync();
@@ -144,6 +145,7 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     public event Action<MogResult>? MogResultReceived;
     public event Action<CardTableView>? CardTableChanged;
     public event Action<Guid, string>? CardTableClosed;
+    public event Action<IReadOnlyList<BarOrder>>? DrinksServed;
 
     /// <summary>Direkter Zugriff auf Hub-Methoden für Features (z. B. <c>InvokeAsync&lt;string&gt;("Ping")</c>).</summary>
     public HubConnection Hub => _hub ?? throw new InvalidOperationException("Nicht verbunden");
@@ -294,6 +296,14 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     private const string RpsGameName = "Schere, Stein, Papier", MogGameName = "Mogg-Battle", MogPhotoGameName = "Mogg-Battle mit Foto",
         CardGameName = "Kaffeeklatsch", BlackjackGameName = "Blackjack";
 
+    public Task<IReadOnlyList<BarOrder>> GetBarAsync() =>
+        WithFeature(BarName, () => Hub.InvokeAsync<IReadOnlyList<BarOrder>>(nameof(IBuddyHub.GetBar)));
+
+    public Task<IReadOnlyList<BarOrder>> OrderDrinkAsync(Guid orderId, string forUserId, string drinkId) =>
+        WithFeature(BarName, () => Hub.InvokeAsync<IReadOnlyList<BarOrder>>(nameof(IBuddyHub.OrderDrink), orderId, forUserId, drinkId));
+
+    private const string BarName = "Kaffeebar";
+
     private Task WithGames(string game, Func<Task> call) => WithGames(game, async () => { await call(); return true; });
 
     /// <summary>Ein älterer Server kennt die Spiel-Methoden nicht: dann eine verständliche Meldung statt der von SignalR.</summary>
@@ -301,17 +311,28 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     /// Im lokalen Netzwerk und mit Team-Code ist der Server ein anderer PC (der Gastgeber); ein älterer Gastgeber bleibt
     /// Gastgeber, auch wenn alle anderen schon aktualisiert haben. Dann soll die Meldung sagen, wer aktualisieren muss.
     /// </remarks>
-    private async Task<T> WithGames<T>(string game, Func<Task<T>> call)
+    private Task<T> WithGames<T>(string game, Func<Task<T>> call) => Older(call, NoGamesText(game), NoGamesOnHostText(game));
+
+    /// <summary>Wie <see cref="WithGames{T}"/> für Funktionen, die kein Spiel sind („… hat noch keine Kaffeebar“).</summary>
+    private Task<T> WithFeature<T>(string feature, Func<Task<T>> call) => Older(call, NoFeatureText(feature), NoFeatureOnHostText(feature));
+
+    private async Task<T> Older<T>(Func<Task<T>> call, string serverText, string hostText)
     {
         try { return await call(); }
         catch (Microsoft.AspNetCore.SignalR.HubException ex) when (IsUnknownMethod(ex))
         {
             throw new InvalidOperationException(
-                _resolveServer is null ? NoGamesText(game)
-                : Lan.LocalNetwork.Is(Room.ServerUrl) ? NoGamesOnHostText(game) + LanHostTip
-                : NoGamesOnHostText(game), ex);
+                _resolveServer is null ? serverText
+                : Lan.LocalNetwork.Is(Room.ServerUrl) ? hostText + LanHostTip
+                : hostText, ex);
         }
     }
+
+    internal static string NoFeatureText(string feature) => $"Dieser Server hat noch keine {feature} (er braucht eine neuere Coffee-Buddy-Version).";
+
+    internal static string NoFeatureOnHostText(string feature) =>
+        $"Der Gastgeber (ein anderer PC im Team) hat noch eine ältere Coffee-Buddy-Version ohne {feature}. " +
+        "Sobald er aktualisiert und neu gestartet hat, geht’s.";
 
     internal static bool IsUnknownMethod(Exception ex) =>
         ex.Message.Contains("Unknown hub method", StringComparison.OrdinalIgnoreCase)

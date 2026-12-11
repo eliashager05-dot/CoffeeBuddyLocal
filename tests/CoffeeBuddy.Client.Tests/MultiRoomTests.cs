@@ -127,6 +127,36 @@ public sealed class MultiRoomTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Bar_RoundAcrossRooms_ReachesEveryoneOnce()
+    {
+        var seen = new List<string>();
+        foreach (var user in new[] { _alice, _bob, _carol, _dave })
+            user.Connection.DrinksServed += orders =>
+            {
+                lock (seen) seen.AddRange(orders.Select(o => $"{user.Connection.Me.UserId}:{o.ForUserId}"));
+            };
+
+        var served = await _alice.Connection.OrderDrinkAsync(Guid.NewGuid(), BarRules.Round, "mate");
+
+        // Eine Runde in X (Alice, Bob, Dave) und in Y (Alice, Carol, Dave), nach außen je Person einmal.
+        Assert.Equal(["alice", "bob", "carol", "dave"], served.Select(o => o.ForUserId).Order());
+        await Until(() => { lock (seen) return seen.Count(e => e.StartsWith("dave:")) >= 4; }, "Dave sieht die ganze Runde");
+        await Task.Delay(300);
+        lock (seen)
+        {
+            Assert.Equal(["dave:alice", "dave:bob", "dave:carol", "dave:dave"], seen.Where(e => e.StartsWith("dave:")).Order());
+            Assert.Equal(["bob:alice", "bob:bob", "bob:dave"], seen.Where(e => e.StartsWith("bob:")).Order());
+        }
+
+        // Für Carol (nur in Y) geht es über Y; Dave lädt die Bar aus beiden Räumen.
+        await Task.Delay(BarRules.Cooldown);
+        var gift = Assert.Single(await _alice.Connection.OrderDrinkAsync(Guid.NewGuid(), "carol", "beer"));
+        Assert.Equal("beer", gift.DrinkId);
+        var bar = await _dave.Connection.GetBarAsync();
+        Assert.Equal(["alice:mate", "bob:mate", "carol:beer", "dave:mate"], bar.Select(o => $"{o.ForUserId}:{o.DrinkId}").Order());
+    }
+
+    [Fact]
     public async Task Rps_AcrossRooms_AnswerGoesBackThroughTheRightRoom()
     {
         var challenges = new List<RpsChallenge>();
