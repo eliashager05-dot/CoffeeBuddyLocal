@@ -661,6 +661,7 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     public Task DurakMoveAsync(Guid tableId, DurakMove move) => TableRoom(tableId).DurakMoveAsync(tableId, move);
     public Task TicTacToeMoveAsync(Guid tableId, int cell) => TableRoom(tableId).TicTacToeMoveAsync(tableId, cell);
     public Task SaboteurMoveAsync(Guid tableId, SaboteurMove move) => TableRoom(tableId).SaboteurMoveAsync(tableId, move);
+    public Task SlotMoveAsync(Guid tableId, SlotMove move) => TableRoom(tableId).SlotMoveAsync(tableId, move);
 
     /// <summary>Verbindung des Raums, aus dem eine Herausforderung kam (und vergessen); unbekannt = der erste Raum.</summary>
     private BuddyConnection RoomOf(Guid challengeId)

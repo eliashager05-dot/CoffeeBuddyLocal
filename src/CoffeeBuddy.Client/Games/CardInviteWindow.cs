@@ -106,7 +106,8 @@ public sealed class CardInviteWindow : Window
         var count = Chosen.Count;
         var max = CardRules.MaxPlayersFor(Game) - 1;
         var min = CardRules.MinPlayersFor(Game) - 1;
-        _invite.IsEnabled = count > 0 && count >= min && count <= max;
+        _invite.IsEnabled = (count > 0 || min == 0) && count >= min && count <= max;
+        _invite.Content = count == 0 && min == 0 ? "Allein spielen" : "Einladen";
         _error.Text = count > 0 && count < min ? $"Für {CardTexts.GameName(Game)} braucht es mindestens {min} Mitspieler."
             : count <= max ? ""
             : max == 1 ? $"{CardTexts.GameName(Game)} spielt man zu zweit – wähl genau einen Buddy."

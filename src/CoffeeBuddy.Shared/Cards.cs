@@ -1,7 +1,7 @@
 namespace CoffeeBuddy.Shared;
 
 /// <summary>Was am Kaffeeklatsch-Tisch gespielt wird.</summary>
-public enum CardGame { Shedding, Blackjack, Durak, TicTacToe, Saboteur }
+public enum CardGame { Shedding, Blackjack, Durak, TicTacToe, Saboteur, Slots }
 
 /// <summary>Kaffeeklatsch: die vier Sorten (Farben) der Karten.</summary>
 public enum BeanSort { Espresso, Cappuccino, Matcha, Chai }
@@ -71,6 +71,9 @@ public record CardTableView(
 
     /// <summary>Beim Saboteur-Spiel: was ich auf der Map sehe, Aufgaben, Sitzung (sonst null).</summary>
     public SaboteurView? Saboteur { get; init; }
+
+    /// <summary>Beim Spielautomaten: meine Maschine und die Guthaben der anderen (sonst null).</summary>
+    public SlotView? Slots { get; init; }
 }
 
 /// <summary>Regeln des Kaffeeklatschs (ein Ablegespiel für 2–8 Leute).</summary>
@@ -83,11 +86,17 @@ public static class CardRules
         CardGame.Durak => "Durak",
         CardGame.TicTacToe => "Tic-Tac-Toe",
         CardGame.Saboteur => "Saboteur",
+        CardGame.Slots => "Bohnenrausch",
         _ => "Ablegespiel",
     };
 
     /// <summary>Mindestens so viele Leute (mit Gastgeber) je Spiel.</summary>
-    public static int MinPlayersFor(CardGame game) => game == CardGame.Saboteur ? SaboteurRules.MinPlayers : MinPlayers;
+    public static int MinPlayersFor(CardGame game) => game switch
+    {
+        CardGame.Saboteur => SaboteurRules.MinPlayers,
+        CardGame.Slots => 1,   // auch allein
+        _ => MinPlayers,
+    };
 
     /// <summary>Höchstens so viele Leute (mit Gastgeber) je Spiel.</summary>
     public static int MaxPlayersFor(CardGame game) => game switch

@@ -45,6 +45,8 @@ public sealed class OnlineBuddiesMenu(
             nodes.Add(new MenuNode(CardTexts.MenuEntry) { ToolTip = CardTexts.MenuTip, Click = () => cards.Show([]) });
             nodes.Add(new MenuNode(CardTexts.SaboteurEntry) { ToolTip = CardTexts.SaboteurTip, Click = () => cards.Show([], CardGame.Saboteur) });
         }
+        if (cards is not null)
+            nodes.Add(new MenuNode(CardTexts.SlotsEntry) { ToolTip = CardTexts.SlotsTip, Click = () => cards.Show([], CardGame.Slots) });
         foreach (var buddy in online)
         {
             var muted = mutes.IsMuted(buddy.UserId);

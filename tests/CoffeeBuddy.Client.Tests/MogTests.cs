@@ -421,14 +421,17 @@ public sealed class MogBuddyMenuTests : IDisposable
         nodes[1].Click!();
         Assert.Equal("🕵️ Saboteur in der Rösterei …", nodes[2].Header);
         nodes[2].Click!();
+        Assert.Equal("🎰 Bohnenrausch …", nodes[3].Header);
+        nodes[3].Click!();
         nodes.First(n => n.Header == "Bob").Child("🃏 Kaffeeklatsch …").Click!();
         nodes.First(n => n.Header == "Bob").Child("⭕ Tic-Tac-Toe …").Click!();
 
         Assert.Empty(dialog.Shown[0]);
         Assert.Empty(dialog.Shown[1]);
-        Assert.Equal(["bob"], dialog.Shown[2]);
+        Assert.Empty(dialog.Shown[2]);
         Assert.Equal(["bob"], dialog.Shown[3]);
-        Assert.Equal([CardGame.Shedding, CardGame.Saboteur, CardGame.Shedding, CardGame.TicTacToe], dialog.Games);
+        Assert.Equal(["bob"], dialog.Shown[4]);
+        Assert.Equal([CardGame.Shedding, CardGame.Saboteur, CardGame.Slots, CardGame.Shedding, CardGame.TicTacToe], dialog.Games);
     }
 }
 

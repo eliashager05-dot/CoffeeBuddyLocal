@@ -74,8 +74,8 @@ public sealed class CardTables
     {
         var wanted = invited.Where(i => !string.IsNullOrWhiteSpace(i) && !CardTexts.IsMe(i, Me))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (wanted.Length == 0) throw new InvalidOperationException("Lade mindestens einen Buddy ein");
         var min = CardRules.MinPlayersFor(game) - 1;
+        if (wanted.Length == 0 && min > 0) throw new InvalidOperationException("Lade mindestens einen Buddy ein");
         if (wanted.Length < min) throw new InvalidOperationException($"Für {CardRules.GameName(game)} braucht es mindestens {min + 1} Leute – lade mindestens {min} ein");
         var max = CardRules.MaxPlayersFor(game) - 1;
         if (wanted.Length > max)
@@ -139,6 +139,22 @@ public sealed class CardTables
         if (move.Action == SaboteurAction.Chat && string.IsNullOrWhiteSpace(move.Text)) return Task.CompletedTask;
         return _connection.SaboteurMoveAsync(tableId, move);
     }
+
+    /// <summary>Bohnenrausch: drehen (auch in den Freispielen).</summary>
+    public Task SpinAsync(Guid tableId) => _connection.SlotMoveAsync(tableId, new SlotMove(SlotAction.Spin));
+
+    /// <summary>Bohnenrausch: Einsatz je Linie (einer aus <see cref="SlotRules.Bets"/>).</summary>
+    public Task SetSlotBetAsync(Guid tableId, int bet)
+    {
+        if (!SlotRules.Bets.Contains(bet)) throw new InvalidOperationException("Diesen Einsatz gibt es nicht");
+        return _connection.SlotMoveAsync(tableId, new SlotMove(SlotAction.SetBet, bet));
+    }
+
+    public Task CollectAsync(Guid tableId) => _connection.SlotMoveAsync(tableId, new SlotMove(SlotAction.Collect));
+
+    /// <summary>Bohnenrausch-Risiko: rot oder schwarz.</summary>
+    public Task GambleAsync(Guid tableId, bool red) =>
+        _connection.SlotMoveAsync(tableId, new SlotMove(red ? SlotAction.GambleRed : SlotAction.GambleBlack));
 
     /// <summary>Tisch verlassen (oder als Gastgeber die Lobby abräumen); ein vorbei-Tisch wird nur vergessen.</summary>
     public async Task LeaveAsync(Guid tableId)

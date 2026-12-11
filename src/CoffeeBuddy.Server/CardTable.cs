@@ -53,6 +53,7 @@ public sealed class CardTable
     public DurakGame? DurakRound => _engine as DurakGame;
     public TicTacToeGame? TicTacToeRound => _engine as TicTacToeGame;
     public SaboteurGame? SaboteurRound => _engine as SaboteurGame;
+    public SlotGame? SlotRound => _engine as SlotGame;
 
     public Guid Id { get; }
     public string HostId { get; }
@@ -115,6 +116,7 @@ public sealed class CardTable
                 CardGame.Blackjack => new BlackjackGame(_seats, _random),
                 CardGame.Durak => new DurakGame(_seats, _random),
                 CardGame.Saboteur => new SaboteurGame(_seats, _random),
+                CardGame.Slots => new SlotGame(_seats, _random),
                 _ => new TicTacToeGame(_seats, _random),
             };
             Phase = TablePhase.Playing;
@@ -251,6 +253,16 @@ public sealed class CardTable
         Sync();
     }
 
+    /// <summary>Bohnenrausch: drehen, Einsatz, einsammeln, Risiko.</summary>
+    public void Slots(string userId, SlotMove move, DateTimeOffset now)
+    {
+        var (seat, game) = Playing<SlotGame>(userId, CardGame.Slots);
+        if (move is null || !Enum.IsDefined(move.Action)) throw new HubException("Unbekannter Zug");
+        game.Act(userId, move, now);
+        seat.Missed = 0;
+        Sync();
+    }
+
     private (Seat Seat, T Game) Playing<T>(string userId, CardGame game) where T : class, ITableGame
     {
         if (Phase != TablePhase.Playing) throw new HubException(Phase == TablePhase.Lobby ? "Das Spiel hat noch nicht angefangen" : "Das Spiel ist vorbei");
@@ -381,10 +393,11 @@ public sealed class CardTable
                 _seats.Select(s => new TableSeat(s.UserId, s.DisplayName, s.Avatar, s.Joined,
                     _engine?.CardCount(s.UserId) ?? 0, false, false)).ToList(),
                 CurrentId, true, null, null, 0, [], false,
-                Phase == TablePhase.Finished || Game == CardGame.Saboteur && Phase == TablePhase.Playing ? null : Deadline, Log, WinnerId)
+                Phase == TablePhase.Finished || Game is CardGame.Saboteur or CardGame.Slots && Phase == TablePhase.Playing ? null : Deadline, Log, WinnerId)
             {
                 Game = Game,
                 Saboteur = (_engine as SaboteurGame)?.View(userId),
+                Slots = (_engine as SlotGame)?.View(userId),
                 Blackjack = (_engine as BlackjackGame)?.View(),
                 Durak = (_engine as DurakGame)?.View(userId),
                 TicTacToe = (_engine as TicTacToeGame)?.View(),

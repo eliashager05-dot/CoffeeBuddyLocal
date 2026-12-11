@@ -52,8 +52,9 @@ public sealed class CardTableService(
             .Where(t => !string.IsNullOrWhiteSpace(t) && !Same(t, host.UserId))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (wanted.Count == 0) throw new HubException("Lade mindestens einen Buddy ein");
         if (!Enum.IsDefined(game)) throw new HubException("Unbekanntes Spiel");
+        var min = CardRules.MinPlayersFor(game);
+        if (wanted.Count == 0 && min > 1) throw new HubException("Lade mindestens einen Buddy ein");
         var max = CardRules.MaxPlayersFor(game);
         if (wanted.Count > max - 1)
             throw new HubException(game == CardGame.TicTacToe ? "Tic-Tac-Toe spielt man zu zweit – lade genau einen Buddy ein" : $"Höchstens {max} Leute an einem Tisch");
@@ -79,8 +80,9 @@ public sealed class CardTableService(
                 table.Invite(buddy.UserId, buddy.DisplayName, buddy.Avatar);
                 if (mutes.IsMuted(buddy.UserId, host.UserId)) entry.Silent.Add(buddy.UserId);
             }
-            if (table.Seats.Count < CardRules.MinPlayers)
+            if (wanted.Count > 0 && table.Seats.Count < CardRules.MinPlayers)
                 throw new HubException(missing.Count == 1 ? $"{missing[0]} ist gerade nicht erreichbar" : "Gerade ist niemand davon erreichbar");
+            if (wanted.Count == 0) table.Start(host.UserId, now);   // allein am Automaten: gleich los
             _tables[table.Id] = entry;
             AfterChange(entry, box);
             mine = table.View(host.UserId);
@@ -122,6 +124,9 @@ public sealed class CardTableService(
 
     public Task Saboteur(string from, Guid tableId, SaboteurMove move) =>
         Change(tableId, (entry, now, _) => entry.Table.Saboteur(from, move, now));
+
+    public Task Slots(string from, Guid tableId, SlotMove move) =>
+        Change(tableId, (entry, now, _) => entry.Table.Slots(from, move, now));
 
     public Task Catch(string from, Guid tableId, string? target) =>
         Change(tableId, (entry, _, _) => entry.Table.Catch(from, target ?? ""));

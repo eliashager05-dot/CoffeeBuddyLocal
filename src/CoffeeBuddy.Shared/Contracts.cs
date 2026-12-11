@@ -412,6 +412,10 @@ public interface IBuddyHub
     Task<CardTableView> OpenSaboteurTable(string[] invited);
     /// <summary>Saboteur: laufen, Aufgabe, koffeinfrei machen, melden, Glocke, Lüftung, abstimmen, Chat.</summary>
     Task SaboteurMove(Guid tableId, SaboteurMove move);
+    /// <summary>Spielautomaten-Tisch eröffnen, auch ohne Einladungen (eigene Methode, damit ältere Server verständlich ablehnen).</summary>
+    Task<CardTableView> OpenSlotTable(string[] invited);
+    /// <summary>Spielautomat: drehen, Einsatz, einsammeln, Risiko.</summary>
+    Task SlotMove(Guid tableId, SlotMove move);
 }
 
 public interface IBuddyClient
