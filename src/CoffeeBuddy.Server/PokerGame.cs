@@ -5,8 +5,9 @@ namespace CoffeeBuddy.Server;
 
 /// <summary>
 /// Texas Hold'em (No Limit) an einem Kaffeeklatsch-Tisch (<see cref="CardTable"/>), um Spaß-Bohnen
-/// (<see cref="PokerRules"/>). Reihum setzen, mitgehen, erhöhen oder passen; Seitentöpfe bei All-in; wer keine Bohnen
-/// mehr hat, kauft zur nächsten Hand nach. Gespielt wird, solange mindestens zwei am Tisch sitzen. Nicht threadsicher.
+/// (<see cref="PokerRules"/>). Der Flop liegt gleich beim Geben offen. Reihum setzen, mitgehen, erhöhen oder passen;
+/// Seitentöpfe bei All-in. Turnier: wer keine Bohnen mehr hat, scheidet aus und schaut zu; wer als Letzte(r) noch
+/// Bohnen hat (oder als Letzte(r) am Tisch sitzt), gewinnt. Nicht threadsicher.
 /// </summary>
 public sealed class PokerGame : ITableGame
 {
@@ -31,6 +32,8 @@ public sealed class PokerGame : ITableGame
         public bool AllIn { get; set; }
         public bool Acted { get; set; }
         public bool Gone { get; set; }
+        /// <summary>Pleite und ausgeschieden: sitzt noch da und schaut zu, bekommt aber keine Karten mehr.</summary>
+        public bool Out { get; set; }
         public bool Shown { get; set; }
         public string? LastAction { get; set; }
         public int Won { get; set; }
@@ -38,6 +41,8 @@ public sealed class PokerGame : ITableGame
         public int Rebuys { get; set; }
 
         public bool InHand => Hole.Count > 0 && !Folded && !Gone;
+        /// <summary>Spielt noch mit (nicht gegangen, nicht ausgeschieden).</summary>
+        public bool Active => !Gone && !Out;
         public bool CanAct => InHand && !AllIn;
     }
 
@@ -77,19 +82,23 @@ public sealed class PokerGame : ITableGame
     {
         var log = new List<string>();
         _players.RemoveAll(p => p.Gone);
-        if (_players.Count < PokerRules.MinPlayers)
+        // Turnier: wer keine Bohnen mehr hat, scheidet aus (kein Nachkaufen) und darf zuschauen
+        var busted = _players.Where(p => !p.Out && p.Stack == 0).ToList();
+        var place = _players.Count(p => p.Active);
+        foreach (var p in busted)
         {
+            p.Out = true;
+            log.Add($"{p.Name} ist pleite und scheidet aus (Platz {place--}).");
+        }
+        if (_players.Count(p => p.Active) < PokerRules.MinPlayers)
+        {
+            // Die letzte Hand bleibt liegen, damit man sieht, wie es ausgegangen ist
+            Log = string.Join(" ", log);
             End();
             return;
         }
         foreach (var p in _players)
         {
-            if (p.Stack == 0)
-            {
-                p.Stack = PokerRules.StartStack;
-                p.Rebuys++;
-                log.Add($"{p.Name} kauft {PokerRules.StartStack} Bohnen nach.");
-            }
             p.Hole.Clear();
             p.Bet = p.InPot = p.Won = 0;
             p.Folded = p.AllIn = p.Acted = p.Shown = false;
@@ -97,7 +106,6 @@ public sealed class PokerGame : ITableGame
         }
         Hand++;
         HandOver = false;
-        Stage = PokerStage.PreFlop;
         _board.Clear();
         _highlight.Clear();
         _deck.Clear();
@@ -108,13 +116,20 @@ public sealed class PokerGame : ITableGame
             (_deck[i], _deck[j]) = (_deck[j], _deck[i]);
         }
 
-        _dealer = (_dealer + 1 + _players.Count) % _players.Count;
-        var headsUp = _players.Count == 2;
+        _dealer = Next(Math.Min(_dealer, _players.Count - 1));
+        var headsUp = _players.Count(p => p.Active) == 2;
         _small = headsUp ? _dealer : Next(_dealer);
         _big = Next(_small);
         for (var round = 0; round < 2; round++)
             for (var k = 1; k <= _players.Count; k++)
-                _players[(_dealer + k) % _players.Count].Hole.Add(Pop());
+            {
+                var p = _players[(_dealer + k) % _players.Count];
+                if (p.Active) p.Hole.Add(Pop());
+            }
+        // Der Flop liegt gleich offen: die erste Setzrunde (mit den Blinds) läuft schon mit drei Karten in der Mitte.
+        Pop();   // eine Karte weglegen, wie es sich gehört
+        for (var i = 0; i < 3; i++) _board.Add(Pop());
+        Stage = PokerStage.Flop;
 
         Pay(_players[_small], PokerRules.SmallBlind);
         _players[_small].LastAction = $"Small Blind {_players[_small].Bet}";
@@ -243,11 +258,6 @@ public sealed class PokerGame : ITableGame
             _lastRaise = PokerRules.BigBlind;
             switch (Stage)
             {
-                case PokerStage.PreFlop:
-                    Pop();   // eine Karte weglegen, wie es sich gehört
-                    for (var i = 0; i < 3; i++) _board.Add(Pop());
-                    Stage = PokerStage.Flop;
-                    break;
                 case PokerStage.Flop:
                     Pop();
                     _board.Add(Pop());
@@ -370,7 +380,7 @@ public sealed class PokerGame : ITableGame
         var wasCurrent = !HandOver && _current >= 0 && _players[_current] == p;
         p.Gone = true;
         p.Folded = true;
-        if (_players.Count(x => !x.Gone) < PokerRules.MinPlayers)
+        if (_players.Count(x => x.Active) < PokerRules.MinPlayers)
         {
             // Allein am Tisch: der Rest der Hand geht an den, der bleibt
             if (!HandOver) Settle(now, showdown: false);
@@ -387,14 +397,17 @@ public sealed class PokerGame : ITableGame
         Over = true;
         HandOver = true;
         _current = -1;
-        var left = _players.Where(p => !p.Gone).ToList();
+        var left = _players.Where(p => p.Active).ToList();
         WinnerId = left.Count == 1 ? left[0].Id : null;
-        if (WinnerId is not null) Log = $"{Log} {left[0].Name} sitzt als Letzte(r) am Tisch.".Trim();
+        if (WinnerId is null) return;
+        Log = _players.Any(p => p.Out)
+            ? $"{Log} 🏆 {left[0].Name} hat als Einzige(r) noch Bohnen und gewinnt das Turnier!".Trim()
+            : $"{Log} {left[0].Name} sitzt als Letzte(r) am Tisch.".Trim();
     }
 
     /// <summary>
-    /// Tests: Handkarten, kommendes Brett (Flop, Turn, River) und Stacks der laufenden Hand festlegen. Karten werden nach
-    /// Farbe und Wert gesucht; die Blinds bleiben gesetzt.
+    /// Tests: Handkarten, Brett (Flop, der gleich offen liegt, dann Turn und River) und Stacks der laufenden Hand festlegen.
+    /// Karten werden nach Farbe und Wert gesucht; die Blinds bleiben gesetzt.
     /// </summary>
     public void Rig(IReadOnlyDictionary<string, FrenchCard[]> hole, IReadOnlyList<FrenchCard> board, IReadOnlyDictionary<string, int>? stacks = null)
     {
@@ -419,12 +432,14 @@ public sealed class PokerGame : ITableGame
             p.Hole.Add(Take(all[^1]));
             p.Hole.Add(Take(all[^1]));
         }
-        // Ende = oben: Brennkarte, Flop, Brennkarte, Turn, Brennkarte, River
+        // Flop ersetzen (fehlende Karten aus dem Rest), danach Ende = oben: Brennkarte, Turn, Brennkarte, River
+        var flop = upcoming.Take(3).ToList();
+        while (flop.Count < 3) { flop.Add(all[0]); all.RemoveAt(0); }
+        _board.Clear();
+        _board.AddRange(flop);
         var order = new List<FrenchCard>();
         if (upcoming.Count > 4) { order.Add(upcoming[4]); order.Add(all[0]); all.RemoveAt(0); }
         if (upcoming.Count > 3) { order.Add(upcoming[3]); order.Add(all[0]); all.RemoveAt(0); }
-        for (var i = Math.Min(upcoming.Count, 3) - 1; i >= 0; i--) order.Add(upcoming[i]);
-        if (upcoming.Count > 0) { order.Add(all[0]); all.RemoveAt(0); }
         _deck.Clear();
         _deck.AddRange(all);
         _deck.AddRange(order);
@@ -446,7 +461,7 @@ public sealed class PokerGame : ITableGame
             IReadOnlyList<FrenchCard> cards = Same(p.Id, userId) || p.Shown ? p.Hole.ToList()
                 : p.InHand ? p.Hole.Select((_, i) => new FrenchCard(-1 - i, Suit.Spades, 0)).ToList()
                 : [];
-            return new PokerSeat(p.Id, p.Stack, p.Bet, p.Folded, p.AllIn, cards, p.LastAction, p.Won, p.HandName, p.Rebuys);
+            return new PokerSeat(p.Id, p.Stack, p.Bet, p.Folded, p.AllIn, cards, p.LastAction, p.Won, p.HandName, p.Rebuys, p.Out);
         }).ToList();
         string? Id(int i) => i >= 0 && i < _players.Count ? _players[i].Id : null;
         return new PokerView(Hand, Stage, _board.ToList(), Pot, Id(_dealer) ?? "", Id(_small), Id(_big), seats, CurrentBet,
@@ -465,7 +480,7 @@ public sealed class PokerGame : ITableGame
         for (var k = 1; k <= _players.Count; k++)
         {
             var i = (index + k) % _players.Count;
-            if (!_players[i].Gone) return i;
+            if (_players[i].Active) return i;
         }
         return index;
     }

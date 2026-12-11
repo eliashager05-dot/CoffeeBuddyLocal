@@ -143,13 +143,37 @@ public class PokerGameTests
         Assert.Equal(PokerRules.BigBlind, Seat(g, other).Bet);
         Assert.Equal(15, g.Pot);
         Assert.Equal(Now + PokerRules.TurnTime, g.Deadline);
+        Assert.Equal(PokerStage.Flop, g.Stage);   // der Flop liegt schon offen
 
         g.Act(dealer, Call, Now);
         Assert.Equal(other, g.CurrentId);   // Big Blind darf noch
         g.Act(other, Check, Now);
-        Assert.Equal(PokerStage.Flop, g.Stage);
-        Assert.Equal(3, g.View("alice").Board.Count);
-        Assert.Equal(other, g.CurrentId);   // nach dem Flop beginnt der Big Blind
+        Assert.Equal(PokerStage.Turn, g.Stage);
+        Assert.Equal(4, g.View("alice").Board.Count);
+        Assert.Equal(other, g.CurrentId);   // danach beginnt der Big Blind
+    }
+
+    [Fact]
+    public void Deal_FlopIsOpenFromTheStart_TurnAndRiverFollow()
+    {
+        var g = New(12, "Alice", "Bob", "Carol");
+        var v = g.View("alice");
+        Assert.Equal(PokerStage.Flop, v.Stage);
+        Assert.Equal(3, v.Board.Count);
+        Assert.All(v.Board, c => Assert.False(c.Hidden));
+        var hole = g.View("alice").Players.Single(p => p.UserId == "alice").Cards
+            .Concat(g.View("bob").Players.Single(p => p.UserId == "bob").Cards)
+            .Concat(g.View("carol").Players.Single(p => p.UserId == "carol").Cards);
+        var all = v.Board.Concat(hole).Select(c => (c.Suit, c.Rank)).ToList();
+        Assert.Equal(9, all.Distinct().Count());
+
+        for (var i = 0; i < 3; i++) g.Act(g.CurrentId!, g.CurrentBet > Seat(g, g.CurrentId!).Bet ? Call : Check, Now);
+        Assert.Equal(PokerStage.Turn, g.Stage);
+        Assert.Equal(4, g.View("x").Board.Count);
+        Assert.Equal(v.Board.Select(c => c.Id), g.View("x").Board.Take(3).Select(c => c.Id));   // der Flop bleibt liegen
+        for (var i = 0; i < 3; i++) g.Act(g.CurrentId!, Check, Now);
+        Assert.Equal(PokerStage.River, g.Stage);
+        Assert.Equal(5, g.View("x").Board.Count);
     }
 
     [Fact]
@@ -210,7 +234,7 @@ public class PokerGameTests
         Assert.Equal(first, g.CurrentId);
         g.Act(first, Call, Now);
         g.Act(second, Fold, Now);
-        Assert.Equal(PokerStage.Flop, g.Stage);
+        Assert.Equal(PokerStage.Turn, g.Stage);
         Assert.Equal(0, g.CurrentBet);
         Assert.Equal(PokerRules.BigBlind, g.MinRaiseTo);
         Assert.Equal(80 + 80 + 30, g.Pot);
@@ -283,7 +307,7 @@ public class PokerGameTests
     }
 
     [Fact]
-    public void Busted_RebuysForTheNextHand()
+    public void Busted_HeadsUp_TheOtherWinsTheTournament()
     {
         var g = New(8, "Alice", "Bob");
         g.Rig(new Dictionary<string, FrenchCard[]>
@@ -298,10 +322,61 @@ public class PokerGameTests
         Assert.Equal(0, Seat(g, "bob").Stack);
 
         g.Timeout(g.Deadline);
-        var bob = Seat(g, "bob");
-        Assert.Equal(1, bob.Rebuys);
-        Assert.Contains("Bob kauft 1000 Bohnen nach.", g.Log);
-        Assert.Equal(PokerRules.StartStack, bob.Stack + bob.Bet);
+        Assert.True(g.Over);
+        Assert.Equal("alice", g.WinnerId);
+        Assert.Contains("Bob ist pleite und scheidet aus (Platz 2).", g.Log);
+        Assert.Contains("Alice hat als Einzige(r) noch Bohnen und gewinnt das Turnier!", g.Log);
+        Assert.True(Seat(g, "bob").Out);
+        Assert.Equal(0, Seat(g, "bob").Rebuys);
+        Assert.Equal(5, g.View("x").Board.Count);   // die letzte Hand bleibt zu sehen
+    }
+
+    [Fact]
+    public void Busted_IsOut_WatchesWhileTheOthersPlayOn()
+    {
+        var g = New(13, "Alice", "Bob", "Carol");
+        g.Rig(new Dictionary<string, FrenchCard[]>
+        {
+            ["alice"] = PokerCards.Cs("Ah Ad"),
+            ["bob"] = PokerCards.Cs("Qh Qd"),
+            ["carol"] = PokerCards.Cs("Kh Kd"),
+        }, PokerCards.Cs("2c 7s 9h Jd 3c"), new Dictionary<string, int> { ["bob"] = 100 });
+        for (var i = 0; i < 20 && !g.HandOver; i++)
+        {
+            var id = g.CurrentId!;
+            g.Act(id, id == "bob" ? AllIn : g.CurrentBet > Seat(g, id).Bet ? Call : Check, Now);
+        }
+        Assert.True(g.HandOver);
+        Assert.Equal(0, Seat(g, "bob").Stack);
+
+        g.Timeout(g.Deadline);
+        Assert.False(g.Over);
+        Assert.Equal(2, g.Hand);
+        Assert.Contains("Bob ist pleite und scheidet aus (Platz 3).", g.Log);
+        var v = g.View("bob");
+        var bob = v.Players.Single(p => p.UserId == "bob");
+        Assert.True(bob.Out);                 // sitzt noch da und schaut zu …
+        Assert.Empty(bob.Cards);              // … bekommt aber keine Karten mehr
+        Assert.Equal(3, v.Board.Count);
+        Assert.NotEqual("bob", v.DealerId);
+        Assert.NotEqual("bob", v.SmallBlindId);
+        Assert.NotEqual("bob", v.BigBlindId);
+        Assert.Equal(v.DealerId, v.SmallBlindId);   // zu zweit: Geber ist Small Blind
+        Assert.Throws<HubException>(() => g.Act("bob", Check, Now));
+        Assert.Equal(2 * PokerRules.StartStack + 100, g.ChipsInPlay);
+
+        // Mehrere Hände: Bob bleibt draußen
+        for (var step = 0; step < 200 && !g.Over && g.Hand < 5; step++)
+        {
+            if (g.HandOver) { g.Timeout(g.Deadline); continue; }
+            Assert.NotEqual("bob", g.CurrentId);
+            var id = g.CurrentId!;
+            g.Act(id, g.CurrentBet > Seat(g, id).Bet ? Call : Check, Now);
+        }
+        Assert.True(Seat(g, "bob").Out);
+
+        g.Remove("bob", Now);   // Zuschauer geht: das Spiel läuft weiter
+        Assert.False(g.Over);
     }
 
     [Fact]
@@ -317,7 +392,7 @@ public class PokerGameTests
         var bb = g.CurrentId!;
         Assert.Equal(bb, g.Timeout(g.Deadline));
         Assert.False(Seat(g, bb).Folded);   // durfte schieben
-        Assert.Equal(PokerStage.Flop, g.Stage);
+        Assert.Equal(PokerStage.Turn, g.Stage);
     }
 
     [Fact]
@@ -343,8 +418,20 @@ public class PokerGameTests
         var random = new Random(42);
         var g = New(11, "Alice", "Bob", "Carol", "Dave", "Erin");
         var now = Now;
+        var hands = 0;
+        var tournaments = 0;
         for (var step = 0; step < 4000; step++)
         {
+            if (g.Over)
+            {
+                // Turnier entschieden: der Sieger hat alle Bohnen, die anderen sind ausgeschieden; dann ein neues
+                Assert.Equal(5 * PokerRules.StartStack, Seat(g, g.WinnerId!).Stack);
+                Assert.Equal(4, g.View("x").Players.Count(p => p.Out));
+                hands += g.Hand;
+                tournaments++;
+                g = New(100 + tournaments, "Alice", "Bob", "Carol", "Dave", "Erin");
+                continue;
+            }
             if (g.HandOver)
             {
                 g.Timeout(g.Deadline);
@@ -363,11 +450,11 @@ public class PokerGameTests
             };
             try { g.Act(id, move, now); }
             catch (HubException) { g.Act(id, toCall > 0 ? Call : Check, now); }
-            var rebuys = g.View("x").Players.Sum(p => p.Rebuys);
-            Assert.Equal((5 + rebuys) * PokerRules.StartStack, g.ChipsInPlay);
+            Assert.Equal(5 * PokerRules.StartStack, g.ChipsInPlay);
             Assert.All(g.View("x").Players, p => Assert.True(p.Stack >= 0));
         }
-        Assert.True(g.Hand > 20);
+        Assert.True(hands + g.Hand > 20, $"{hands + g.Hand} Hände");
+        Assert.True(tournaments > 0);
     }
 }
 
