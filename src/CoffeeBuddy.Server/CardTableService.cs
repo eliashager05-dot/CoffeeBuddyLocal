@@ -128,6 +128,9 @@ public sealed class CardTableService(
     public Task Slots(string from, Guid tableId, SlotMove move) =>
         Change(tableId, (entry, now, _) => entry.Table.Slots(from, move, now));
 
+    public Task Poker(string from, Guid tableId, PokerMove move) =>
+        Change(tableId, (entry, now, _) => entry.Table.Poker(from, move, now));
+
     public Task Catch(string from, Guid tableId, string? target) =>
         Change(tableId, (entry, _, _) => entry.Table.Catch(from, target ?? ""));
 

@@ -54,6 +54,7 @@ public sealed class CardTable
     public TicTacToeGame? TicTacToeRound => _engine as TicTacToeGame;
     public SaboteurGame? SaboteurRound => _engine as SaboteurGame;
     public SlotGame? SlotRound => _engine as SlotGame;
+    public PokerGame? PokerRound => _engine as PokerGame;
 
     public Guid Id { get; }
     public string HostId { get; }
@@ -117,6 +118,7 @@ public sealed class CardTable
                 CardGame.Durak => new DurakGame(_seats, _random),
                 CardGame.Saboteur => new SaboteurGame(_seats, _random),
                 CardGame.Slots => new SlotGame(_seats, _random),
+                CardGame.Poker => new PokerGame(_seats, _random),
                 _ => new TicTacToeGame(_seats, _random),
             };
             Phase = TablePhase.Playing;
@@ -263,6 +265,16 @@ public sealed class CardTable
         Sync();
     }
 
+    /// <summary>Poker: passen, schieben, mitgehen, erhöhen, all-in.</summary>
+    public void Poker(string userId, PokerMove move, DateTimeOffset now)
+    {
+        var (seat, game) = Playing<PokerGame>(userId, CardGame.Poker);
+        if (move is null || !Enum.IsDefined(move.Action)) throw new HubException("Unbekannter Zug");
+        game.Act(userId, move, now);
+        seat.Missed = 0;
+        Sync();
+    }
+
     private (Seat Seat, T Game) Playing<T>(string userId, CardGame game) where T : class, ITableGame
     {
         if (Phase != TablePhase.Playing) throw new HubException(Phase == TablePhase.Lobby ? "Das Spiel hat noch nicht angefangen" : "Das Spiel ist vorbei");
@@ -398,6 +410,7 @@ public sealed class CardTable
                 Game = Game,
                 Saboteur = (_engine as SaboteurGame)?.View(userId),
                 Slots = (_engine as SlotGame)?.View(userId),
+                Poker = (_engine as PokerGame)?.View(userId),
                 Blackjack = (_engine as BlackjackGame)?.View(),
                 Durak = (_engine as DurakGame)?.View(userId),
                 TicTacToe = (_engine as TicTacToeGame)?.View(),

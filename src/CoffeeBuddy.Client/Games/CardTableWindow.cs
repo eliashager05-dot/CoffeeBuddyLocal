@@ -125,6 +125,7 @@ public sealed partial class CardTableWindow : Window
         BuildGames(card);
         if (view.Game == CardGame.Saboteur) BuildSaboteur(card);
         if (view.Game == CardGame.Slots) BuildSlots(card);
+        if (view.Game == CardGame.Poker) BuildPoker(card);
 
         card.Children.Add(_status);
         card.Children.Add(_log);
@@ -246,6 +247,7 @@ public sealed partial class CardTableWindow : Window
         RenderTicTacToe(v, myTurn);
         RenderSaboteur(v);
         RenderSlots(v);
+        RenderPoker(v, myTurn);
 
         _pile.Visibility = _pileCount.Visibility = v.Phase == TablePhase.Lobby ? Visibility.Collapsed : Visibility.Visible;
         _pileCount.Text = $"{v.DrawPile} im Stapel";
@@ -317,6 +319,11 @@ public sealed partial class CardTableWindow : Window
                 _sound?.Play(sab.Winner == (sab.IAmSaboteur ? SaboteurTeam.Saboteurs : SaboteurTeam.Crew) ? Jingle.Happy : Jingle.Sad);
             else if (sab.Phase == SaboteurPhase.Meeting && previous.Saboteur is not { Phase: SaboteurPhase.Meeting })
                 _sound?.Play(Jingle.Ping);
+            return;
+        }
+        if (v.Poker is { HandOver: true } && previous.Poker is not { HandOver: true })
+        {
+            if (CardTexts.PokerSeat(v, _me) is { Won: > 0 }) _sound?.Play(Jingle.Happy);
             return;
         }
         if (v.TicTacToe is { RoundOver: true } t && previous.TicTacToe is not { RoundOver: true })

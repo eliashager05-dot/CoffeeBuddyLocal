@@ -156,6 +156,13 @@ public sealed class CardTables
     public Task GambleAsync(Guid tableId, bool red) =>
         _connection.SlotMoveAsync(tableId, new SlotMove(red ? SlotAction.GambleRed : SlotAction.GambleBlack));
 
+    /// <summary>Poker: passen, schieben, mitgehen, erhöhen (auf <see cref="PokerMove.Amount"/>), all-in.</summary>
+    public Task PokerAsync(Guid tableId, PokerMove move)
+    {
+        if (move.Action == PokerAction.Raise && move.Amount <= 0) throw new InvalidOperationException("Wie viel willst du setzen?");
+        return _connection.PokerMoveAsync(tableId, move);
+    }
+
     /// <summary>Tisch verlassen (oder als Gastgeber die Lobby abräumen); ein vorbei-Tisch wird nur vergessen.</summary>
     public async Task LeaveAsync(Guid tableId)
     {

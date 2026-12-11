@@ -1,7 +1,7 @@
 namespace CoffeeBuddy.Shared;
 
 /// <summary>Was am Kaffeeklatsch-Tisch gespielt wird.</summary>
-public enum CardGame { Shedding, Blackjack, Durak, TicTacToe, Saboteur, Slots }
+public enum CardGame { Shedding, Blackjack, Durak, TicTacToe, Saboteur, Slots, Poker }
 
 /// <summary>Kaffeeklatsch: die vier Sorten (Farben) der Karten.</summary>
 public enum BeanSort { Espresso, Cappuccino, Matcha, Chai }
@@ -74,6 +74,9 @@ public record CardTableView(
 
     /// <summary>Beim Spielautomaten: meine Maschine und die Guthaben der anderen (sonst null).</summary>
     public SlotView? Slots { get; init; }
+
+    /// <summary>Beim Poker: der Tisch aus meiner Sicht (eigene Karten offen), sonst null.</summary>
+    public PokerView? Poker { get; init; }
 }
 
 /// <summary>Regeln des Kaffeeklatschs (ein Ablegespiel für 2–8 Leute).</summary>
@@ -87,6 +90,7 @@ public static class CardRules
         CardGame.TicTacToe => "Tic-Tac-Toe",
         CardGame.Saboteur => "Saboteur",
         CardGame.Slots => "Bohnenrausch",
+        CardGame.Poker => "Poker",
         _ => "Ablegespiel",
     };
 

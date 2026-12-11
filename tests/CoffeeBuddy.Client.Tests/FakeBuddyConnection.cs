@@ -120,6 +120,7 @@ public sealed class FakeBuddyConnection : IBuddyConnection
     public Task SaboteurMoveAsync(Guid tableId, SaboteurMove move) =>
         Card($"SaboteurMove {tableId} {move.Action} {move.Dx},{move.Dy} {move.Target ?? "-"} {move.Vent} {move.Text ?? "-"}");
     public Task SlotMoveAsync(Guid tableId, SlotMove move) => Card($"SlotMove {tableId} {move.Action} {move.Bet}");
+    public Task PokerMoveAsync(Guid tableId, PokerMove move) => Card($"PokerMove {tableId} {move.Action} {move.Amount}");
 
     public void RaiseCardTable(CardTableView view) => CardTableChanged?.Invoke(view);
     public void RaiseCardTableClosed(Guid tableId, string reason) => CardTableClosed?.Invoke(tableId, reason);
