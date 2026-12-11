@@ -30,7 +30,7 @@ public sealed class MessageComposer(IBuddyConnection connection, BuddyDirectory 
         _window.Activate();
     }
 
-    /// <summary>Alle anderen, die online sind, plus Vorausgewählte, damit eine Antwort auch an gerade Beschäftigte geht (der Server meldet dann „nicht erreichbar“).</summary>
+    /// <summary>Alle anderen, die online sind, plus Vorausgewählte, damit eine Antwort auch an gerade Beschäftigte oder Abwesende geht (der Server meldet bei „Nicht stören“ und abwesend „nicht erreichbar“).</summary>
     internal IReadOnlyList<BuddyInfo> Recipients(IReadOnlyCollection<string> preselected) =>
         directory.Buddies
             .Where(b => !string.Equals(b.UserId, connection.Me.UserId, StringComparison.OrdinalIgnoreCase))
