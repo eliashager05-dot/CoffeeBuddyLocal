@@ -245,6 +245,8 @@ public class BuddyHubTests(HubFactory factory) : IClassFixture<HubFactory>
         await bob.InvokeAsync(nameof(IBuddyHub.AnswerCardTable), opened.TableId, true);
         await alice.InvokeAsync(nameof(IBuddyHub.StartCardTable), opened.TableId);
         await Until(() => { lock (bobViews) return bobViews.Any(v => v.Phase == TablePhase.Playing); });
+        // Die Ansichten kommen bei beiden unabhängig an: auch auf Alices „Playing“ warten.
+        await Until(() => { lock (aliceViews) return aliceViews.Count > 0 && aliceViews[^1].Phase == TablePhase.Playing; });
 
         CardTableView mine;
         lock (aliceViews) mine = aliceViews[^1];
