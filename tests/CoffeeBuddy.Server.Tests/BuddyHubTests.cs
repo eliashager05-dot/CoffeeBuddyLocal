@@ -103,6 +103,38 @@ public class BuddyHubTests(HubFactory factory) : IClassFixture<HubFactory>
     }
 
     [Fact]
+    public async Task GetServerInfo_OwnServer_HasNoHostName()
+    {
+        await using var connection = Connect();
+        await connection.StartAsync();
+
+        var info = await connection.InvokeAsync<ServerInfo>(nameof(IBuddyHub.GetServerInfo));
+
+        Assert.Null(info.HostName);
+        Assert.Equal(AppVersion.Of(typeof(BuddyHub).Assembly), info.Version);
+    }
+
+    [Fact]
+    public async Task GetServerInfo_HostedByAClient_NamesTheHost()
+    {
+        await using var hosted = new HubFactory();
+        var server = hosted.WithWebHostBuilder(b => b.UseSetting("CoffeeBuddy:HostName", " Elias "));
+        await using var connection = new HubConnectionBuilder()
+            .WithUrl(new Uri(server.Server.BaseAddress, HubRoutes.Buddy), HttpTransportType.LongPolling, o =>
+            {
+                o.HttpMessageHandlerFactory = _ => server.Server.CreateHandler();
+                o.Headers[HubRoutes.RoomCodeHeader] = HubFactory.Key;
+            })
+            .AddJsonProtocol(o => CoffeeBuddyJson.Configure(o.PayloadSerializerOptions))
+            .Build();
+        await connection.StartAsync();
+
+        var info = await connection.InvokeAsync<ServerInfo>(nameof(IBuddyHub.GetServerInfo));
+
+        Assert.Equal("Elias", info.HostName);
+    }
+
+    [Fact]
     public async Task GetRequestTypes_ReturnsDefaults()
     {
         await using var connection = Connect();

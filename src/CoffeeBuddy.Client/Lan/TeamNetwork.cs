@@ -511,6 +511,12 @@ public sealed class TeamNetworks(CommandLine cli, ILoggerFactory loggers, IReadO
         }
     }
 
+    /// <summary>Dieser PC ist für den Team-Code gerade Gastgeber (legt nichts an).</summary>
+    public bool IsHosting(string code)
+    {
+        lock (_lock) return TeamCode.Normalize(code) is { } normalized && _networks.TryGetValue(normalized, out var network) && network.IsHosting;
+    }
+
     /// <summary>Den Team-Raum verlassen: Gastgeber-Rolle abgeben, Verbindung zum Broker schließen.</summary>
     public async Task ReleaseAsync(string code)
     {

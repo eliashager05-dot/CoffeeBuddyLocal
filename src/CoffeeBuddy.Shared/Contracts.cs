@@ -330,6 +330,11 @@ public interface IBuddyHub
     Task<IReadOnlyList<BuddyInfo>> Join(Profile me);
     /// <summary>"pong &lt;serverzeit&gt;" für den Verbindungstest.</summary>
     Task<string> Ping();
+    /// <summary>
+    /// Version und (Team-Code/lokales Netzwerk) Name des Gastgebers. Ältere Server als <see cref="AppVersion.ServerInfoSince"/>
+    /// kennen die Methode nicht – auch das sagt etwas.
+    /// </summary>
+    Task<ServerInfo> GetServerInfo();
     /// <summary>Raum dieser Verbindung.</summary>
     Task<RoomInfo> GetRoom();
     Task<IReadOnlyList<RequestType>> GetRequestTypes();

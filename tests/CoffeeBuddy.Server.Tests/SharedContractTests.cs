@@ -166,4 +166,24 @@ public class SharedContractTests
             if (File.Exists(Path.Combine(dir.FullName, "CoffeeBuddy.sln"))) return dir.FullName;
         throw new InvalidOperationException("CoffeeBuddy.sln nicht gefunden");
     }
+
+    [Theory]
+    [InlineData("1.0.21", "1.0.22", true)]
+    [InlineData("1.0.9", "1.0.10", true)]       // Zahlen, nicht Text vergleichen
+    [InlineData("1.0.22", "1.0.22", false)]
+    [InlineData("1.1.0", "1.0.22", false)]
+    [InlineData(null, "1.0.22", false)]         // unbekannt ist nicht „sicher älter“
+    [InlineData("1.0.21", null, false)]
+    [InlineData("1.0.21-beta", "1.0.22", true)]
+    public void AppVersion_IsOlder(string? version, string? than, bool older) =>
+        Assert.Equal(older, AppVersion.IsOlder(version, than));
+
+    [Theory]
+    [InlineData("1.0.22", "1.0.22")]
+    [InlineData(" 1.0.22 ", "1.0.22")]
+    [InlineData("1.0.0", null)]                 // Vorgabe ohne gesetzte Version
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void AppVersion_Normalize(string? raw, string? expected) =>
+        Assert.Equal(expected, AppVersion.Normalize(raw));
 }

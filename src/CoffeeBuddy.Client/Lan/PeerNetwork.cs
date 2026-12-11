@@ -345,6 +345,8 @@ public abstract class PeerNetwork : IHostedService, IAsyncDisposable
                 builder.Logging.AddDebug();
                 builder.Configuration["ConnectionStrings:Db"] = $"Data Source={Path.Combine(_dataDir, DatabaseFile)}";
                 builder.Configuration["CoffeeBuddy:OpenLobby"] = "true";
+                // „Wer hostet?“: die anderen sehen, wessen PC gerade Gastgeber ist
+                if (!string.IsNullOrWhiteSpace(_settings?.DisplayName)) builder.Configuration["CoffeeBuddy:HostName"] = _settings.DisplayName;
                 // GIF-Suche: der Gastgeber sucht für alle bei Giphy (wie ein normaler Server mit CB_GIPHY_API_KEY).
                 if (GiphyKey.Resolve(_settings) is { } giphy) builder.Configuration["CoffeeBuddy:GiphyApiKey"] = giphy;
             });

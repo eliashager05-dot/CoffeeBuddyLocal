@@ -302,6 +302,9 @@
                                             <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" Style="{StaticResource Hint}" Margin="8,0,0,0" />
                                             <TextBlock Text="{Binding ServerText}" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                         </DockPanel>
+                                        <TextBlock Text="{Binding HostText}" Style="{StaticResource Hint}" Margin="0,-6,6,8" TextWrapping="Wrap"
+                                                   ToolTip="Wer gerade den Raum bereitstellt und mit welcher Coffee-Buddy-Version. Hat der Gastgeber eine ältere Version, fehlen neue Funktionen, bis er aktualisiert."
+                                                   Visibility="{Binding HasHost, Converter={StaticResource BoolToVisibility}}" />
                                         <WrapPanel>
                                             <Button Content="Betreten" Style="{StaticResource PrimaryButton}"
                                                     Command="{Binding DataContext.EnterCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"

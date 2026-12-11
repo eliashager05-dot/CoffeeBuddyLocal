@@ -62,6 +62,22 @@ public sealed class MultiRoomTests : IAsyncLifetime
     }
 
     [Fact]
+    public void ServerInfo_KnownPerRoom_OwnServerHasNoHost()
+    {
+        foreach (var room in new[] { _x, _y })
+        {
+            var server = _alice.Connection.ServerOf(room);
+            Assert.NotNull(server);
+            Assert.NotNull(server.Info);
+            Assert.False(server.TooOld);
+            Assert.False(server.Hosted);
+            Assert.False(server.SelfHosting);
+            Assert.Null(server.HostName);
+        }
+        Assert.Null(_bob.Connection.ServerOf(_y));   // Bob ist nicht in Y
+    }
+
+    [Fact]
     public async Task RequestToAll_ReachesEveryoneOnce_AndAnswersComeBack()
     {
         var sent = await _alice.Outgoing.SendAsync("coffee", null);

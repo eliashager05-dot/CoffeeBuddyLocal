@@ -53,4 +53,10 @@ public class CoffeeBuddyOptions
     /// suchen über den Hub. Leer = GIFs sind aus.
     /// </summary>
     public string GiphyApiKey { get; set; } = "";
+
+    /// <summary>
+    /// Nur beim eingebauten Server eines Clients (lokales Netzwerk, Team-Code): Name dessen, dessen PC Gastgeber ist
+    /// (<see cref="IBuddyHub.GetServerInfo"/>). Leer bei einem eigenen Server.
+    /// </summary>
+    public string HostName { get; set; } = "";
 }
