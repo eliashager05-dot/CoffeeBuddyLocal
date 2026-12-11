@@ -7,7 +7,9 @@ public static class CardTexts
 {
     public const string Name = "Kaffeeklatsch";
     public const string MenuEntry = "🃏 Kaffeeklatsch …";
-    public const string MenuTip = "Spiele mit Leuten aus dem Raum: Ablegespiel, Blackjack gegen den Barista, Durak oder Tic-Tac-Toe.";
+    public const string MenuTip = "Spiele mit Leuten aus dem Raum: Ablegespiel, Blackjack gegen den Barista, Durak, Poker, Tic-Tac-Toe oder der Bohnenrausch-Automat.";
+    public const string SlotsEntry = "🎰 Bohnenrausch …";
+    public const string SlotsTip = "Spielautomat mit Goldenen Bohnen und Freispielen – allein oder mit anderen, um Spaß-Bohnen.";
     public const string TicTacToeEntry = "⭕ Tic-Tac-Toe …";
     public const string SaboteurEntry = "🕵️ Saboteur in der Rösterei …";
     public const string SaboteurTip = "4–10 Leute: Aufgaben erledigen, Saboteure entlarven – oder als Saboteur unentdeckt bleiben.";
@@ -72,6 +74,8 @@ public static class CardTexts
             CardGame.Durak => "zu einer Runde Durak",
             CardGame.TicTacToe => "zu Tic-Tac-Toe",
             CardGame.Saboteur => "zur Schicht in der Rösterei",
+            CardGame.Slots => "an die Bohnenrausch-Automaten",
+            CardGame.Poker => "zu einer Runde Poker",
             _ => $"zum {Name}",
         };
         var tail = view.Game switch
@@ -79,6 +83,8 @@ public static class CardTexts
             CardGame.Blackjack => "eine Runde gegen den Barista?",
             CardGame.TicTacToe => "drei in einer Reihe?",
             CardGame.Saboteur => "aber Vorsicht, einer von euch ist ein Saboteur!",
+            CardGame.Slots => "wer räumt die meisten Bohnen ab?",
+            CardGame.Poker => "Texas Hold'em um Bohnen?",
             _ => "eine Runde Karten?",
         };
         return others.Count == 0
@@ -95,6 +101,8 @@ public static class CardTexts
         CardGame.Durak => $"2–{DurakRules.MaxPlayers} Leute, 36 Karten, ein Trumpf. Angreifen, schlagen oder aufnehmen – wer am Ende noch Karten hat, ist der Durak.",
         CardGame.TicTacToe => "Zu zweit: drei in einer Reihe gewinnt. Danach gibt's Revanche, der Spielstand läuft mit.",
         CardGame.Saboteur => $"{SaboteurRules.MinPlayers}–{SaboteurRules.MaxPlayers} Leute laufen durch die Rösterei (WASD/Pfeiltasten) und erledigen Aufgaben. Ein Saboteur macht heimlich Kollegen koffeinfrei und verschwindet durch die Lüftung. Findet ihn in der Krisensitzung!",
+        CardGame.Poker => $"Texas Hold'em für {PokerRules.MinPlayers}–{PokerRules.MaxPlayers} Leute: zwei eigene Karten, fünf in der Mitte, die beste Hand aus fünf gewinnt. {PokerRules.StartStack} Spaß-Bohnen zum Start, Blinds {PokerRules.SmallBlind}/{PokerRules.BigBlind}, wer pleite ist, kauft nach.",
+        CardGame.Slots => $"Spielautomat mit 5 Walzen und 10 Linien – allein oder nebeneinander. Die Goldene Bohne ersetzt alles; ab 3 Bohnen gibt es {SlotRules.FreeSpins} Freispiele mit einem Spezialsymbol, das sich ausbreitet. Gewinne im Risiko verdoppeln. {SlotRules.StartBalance} Spaß-Bohnen zum Start.",
         _ => "Sorte oder Wert ablegen – wer zuerst alle Karten los ist, gewinnt.",
     };
 
@@ -108,6 +116,8 @@ public static class CardTexts
             CardGame.Blackjack => BlackjackStatus(view, me),
             CardGame.Durak => DurakStatus(view, me),
             CardGame.Saboteur => SaboteurStatus(view, me),
+            CardGame.Slots => SlotStatus(view, me),
+            CardGame.Poker => PokerStatus(view, me),
             _ => TicTacToeStatus(view, me),
         }
         : view.Phase switch
@@ -209,6 +219,77 @@ public static class CardTexts
         return "";
     }
 
+    // ---------- Poker ----------
+
+    public static PokerSeat? PokerSeat(CardTableView view, string userId) =>
+        view.Poker?.Players.FirstOrDefault(p => IsMe(p.UserId, userId));
+
+    public static string PokerStatus(CardTableView view, string me)
+    {
+        if (view.Poker is not { } p) return view.Phase == TablePhase.Finished ? "Der Pokertisch ist abgeräumt." : "";
+        var seat = PokerSeat(view, me);
+        if (view.Phase == TablePhase.Finished)
+            return view.WinnerId is { } w && IsMe(w, me) ? $"Alle anderen sind gegangen – du gehst mit {seat?.Stack ?? 0} Bohnen nach Hause." : "Der Pokertisch ist abgeräumt.";
+        if (p.HandOver)
+            return seat is { Won: > 0 } ? $"🏆 Du gewinnst {seat.Won} Bohnen! Gleich kommt die nächste Hand …" : "Gleich kommt die nächste Hand …";
+        if (seat is null || seat.Cards.Count == 0) return "Du bist bei der nächsten Hand dabei.";
+        if (seat.Folded) return "Du hast gepasst – schau zu, wer gewinnt.";
+        if (MyTurn(view, me))
+        {
+            var toCall = Math.Min(p.CurrentBet - seat.Bet, seat.Stack);
+            return toCall > 0 ? $"Du bist dran: {toCall} zum Mitgehen." : "Du bist dran: schieben oder setzen.";
+        }
+        if (seat.AllIn) return "Du bist all-in – Daumen drücken!";
+        return $"{NameOf(view, view.CurrentId)} ist dran …";
+    }
+
+    /// <summary>„Preflop“, „Flop“ …</summary>
+    public static string StageName(PokerStage stage) => stage switch
+    {
+        PokerStage.PreFlop => "Vor dem Flop",
+        PokerStage.Flop => "Flop",
+        PokerStage.Turn => "Turn",
+        PokerStage.River => "River",
+        _ => "Showdown",
+    };
+
+    /// <summary>Was ich gerade in der Hand habe, mit dem Brett: „Paar Damen“.</summary>
+    public static string MyPokerHand(PokerView p, string me)
+    {
+        var seat = p.Players.FirstOrDefault(s => IsMe(s.UserId, me));
+        if (seat is null || seat.Cards.Count == 0 || seat.Cards.Any(c => c.Hidden)) return "";
+        return PokerRules.Describe(PokerRules.Evaluate([.. seat.Cards, .. p.Board]));
+    }
+
+    // ---------- Bohnenrausch ----------
+
+    public static string SlotStatus(CardTableView view, string me)
+    {
+        if (view.Slots is not { } s) return view.Phase == TablePhase.Finished ? "Die Automaten sind aus." : "";
+        if (view.Phase == TablePhase.Finished) return $"Die Automaten sind aus. Du gehst mit {s.Balance} Bohnen nach Hause.";
+        if (s.NewBag) return $"Neue Tüte: {SlotRules.StartBalance} Bohnen. Weiter geht's!";
+        if (s.Triggered && s.Special is { } special)
+            return s.FreeSpinsTotal > SlotRules.FreeSpins && s.FreeSpinsLeft > 0
+                ? $"✨ {SlotRules.FreeSpins} Freispiele dazu!"
+                : $"✨ {SlotRules.FreeSpins} Freispiele! Spezialsymbol: {SlotRules.Name(special)}";
+        if (s.FreeSpinsLeft > 0) return $"Freispiel {s.FreeSpinsTotal - s.FreeSpinsLeft + 1} von {s.FreeSpinsTotal} – bisher {s.FreeWin} Bohnen";
+        if (s.FreeSpinsTotal > 0) return $"Freispiele vorbei: {s.FreeWin} Bohnen gewonnen!";
+        if (s.GambleWon == false) return "Daneben – der Gewinn ist weg.";
+        if (s.Pending > 0)
+            return s.GambleWon == true ? $"Richtig! {s.Pending} Bohnen – noch mal oder einsammeln?" : $"Gewinn: {s.Pending} Bohnen – einsammeln oder riskieren?";
+        if (s.Spins == 0) return $"Einsatz wählen und drehen (Leertaste). {SlotRules.Lines.Count} Linien, Goldene Bohne ist Joker.";
+        return s.Win > 0 ? $"Gewinn: {s.Win} Bohnen" : "Leider nichts – noch mal?";
+    }
+
+    /// <summary>Gewinnzeilen zum Nachlesen: „Linie 3: 4× Mokkakanne – 40“.</summary>
+    public static IReadOnlyList<string> SlotWins(SlotView s)
+    {
+        var lines = s.Lines.Select(l => $"Linie {l.Line + 1}: {l.Count}× {SlotRules.Name(l.Symbol)} – {l.Amount}").ToList();
+        if (s.ScatterWin > 0) lines.Add($"{s.Grid.Count(g => g == SlotSymbol.GoldenBean)}× Goldene Bohne – {s.ScatterWin}");
+        if (s.ExpandedWin > 0 && s.Special is { } sp) lines.Add($"{s.Expanded.Count}× {SlotRules.Name(sp)} ausgebreitet – {s.ExpandedWin}");
+        return lines;
+    }
+
     // ---------- Saboteur ----------
 
     public static string SaboteurStatus(CardTableView view, string me)
@@ -294,6 +375,12 @@ public static class CardTexts
     {
         TablePhase.Lobby => seat.Joined ? "dabei ✓" : "wartet …",
         _ when view.Game == CardGame.Blackjack => Hand(view, seat.UserId) is { } h ? Beans(h.Balance) : "",
+        _ when view.Game == CardGame.Poker => PokerSeat(view, seat.UserId) is { } ps
+            ? Beans(ps.Stack) + (ps.Folded ? " · passt" : ps.AllIn ? " · all-in" : "")
+            : "",
+        _ when view.Game == CardGame.Slots => view.Slots?.Players.FirstOrDefault(p => IsMe(p.UserId, seat.UserId)) is { } sp
+            ? Beans(sp.Balance) + (sp.FreeSpinsLeft > 0 ? " · Freispiele" : "")
+            : "",
         _ when view.Game == CardGame.Durak => DurakRole(view, seat.UserId) is { Length: > 0 } role ? $"{Cards(seat.Cards)} · {role}" : Cards(seat.Cards),
         _ when view.Game == CardGame.TicTacToe => view.TicTacToe is { } t
             ? $"{Mark(t, seat.UserId)} · {Wins(t.Wins.FirstOrDefault(w => IsMe(w.Key, seat.UserId)).Value)}".TrimStart(' ', '·')

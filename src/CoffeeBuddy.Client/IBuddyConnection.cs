@@ -78,6 +78,10 @@ public interface IBuddyConnection
     Task TicTacToeMoveAsync(Guid tableId, int cell);
     /// <summary>Saboteur: laufen, Aufgabe, Sabotage, melden, Glocke, Lüftung, abstimmen, Chat.</summary>
     Task SaboteurMoveAsync(Guid tableId, SaboteurMove move);
+    /// <summary>Bohnenrausch: drehen, Einsatz, einsammeln, Risiko.</summary>
+    Task SlotMoveAsync(Guid tableId, SlotMove move);
+    /// <summary>Poker: passen, schieben, mitgehen, erhöhen, all-in.</summary>
+    Task PokerMoveAsync(Guid tableId, PokerMove move);
     /// <summary>Ändert den Anzeigenamen; ist die Verbindung offen, meldet sich der Client damit neu an.</summary>
     Task SetDisplayNameAsync(string displayName);
     Task SetPresenceAsync(PresenceState state);

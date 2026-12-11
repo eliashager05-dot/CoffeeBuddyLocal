@@ -227,6 +227,77 @@ public sealed class CardTextsTests
         Assert.Contains("Saboteur", CardTexts.Invite(lobby, "bob"));
         Assert.Equal("Saboteur", CardTexts.GameName(CardGame.Saboteur));
     }
+
+    private static FrenchCard F(Suit suit, int rank, int id = 0) => new(id, suit, rank);
+
+    private static PokerView Poker(bool handOver = false, int currentBet = 20, params PokerSeat[] players) => new(
+        3, PokerStage.Flop, [F(Suit.Hearts, 12, 10), F(Suit.Clubs, 7, 11), F(Suit.Spades, 2, 12)], 60, "bob", "alice", "bob",
+        players, currentBet, 40, handOver, []);
+
+    private static PokerSeat PSeat(string id, int bet = 0, bool folded = false, int won = 0, int stack = 980, IReadOnlyList<FrenchCard>? cards = null) =>
+        new(id, stack, bet, folded, false, cards ?? [F(Suit.Spades, 0, -1), F(Suit.Spades, 0, -2)], null, won, null, 0);
+
+    [Fact]
+    public void Poker_Texts()
+    {
+        var seats = new[] { Tables.Seat("alice", cards: 2), Tables.Seat("bob", cards: 2) };
+        var mine = PSeat("alice", bet: 5, cards: [F(Suit.Diamonds, 12, 1), F(Suit.Hearts, 1, 2)]);
+        var view = Tables.View(Id, "alice", TablePhase.Playing, seats, current: "alice") with { Game = CardGame.Poker, Poker = Poker(false, 20, mine, PSeat("bob", 20)) };
+        Assert.Equal("Poker", CardTexts.GameName(CardGame.Poker));
+        Assert.Equal("Du bist dran: 15 zum Mitgehen.", CardTexts.Status(view, "alice"));
+        Assert.Equal("Du bist dran: schieben oder setzen.", CardTexts.Status(view with { Poker = Poker(false, 5, mine, PSeat("bob", 5)) }, "alice"));
+        Assert.Equal("Alice ist dran …", CardTexts.Status(view, "bob"));
+        Assert.Equal("Du hast gepasst – schau zu, wer gewinnt.", CardTexts.Status(view with { CurrentId = "bob", Poker = Poker(false, 20, mine with { Folded = true }, PSeat("bob", 20)) }, "alice"));
+        Assert.Equal("🏆 Du gewinnst 60 Bohnen! Gleich kommt die nächste Hand …",
+            CardTexts.Status(view with { CurrentId = null, Poker = Poker(true, 0, mine with { Won = 60 }, PSeat("bob")) }, "alice"));
+        Assert.Equal("Paar Damen", CardTexts.MyPokerHand(view.Poker!, "alice"));
+        Assert.Equal("", CardTexts.MyPokerHand(view.Poker!, "bob"));   // verdeckt
+        Assert.Equal("🫘 980 · passt", CardTexts.SeatInfo(view with { Poker = Poker(false, 20, mine, PSeat("bob", folded: true)) }, seats[1]));
+        Assert.Equal("Flop", CardTexts.StageName(PokerStage.Flop));
+
+        var lobby = Tables.View(Id, "alice", TablePhase.Lobby, [Tables.Seat("alice"), Tables.Seat("bob", false)]) with { Game = CardGame.Poker };
+        Assert.Contains("Poker", CardTexts.Invite(lobby, "bob"));
+        Assert.Contains("Texas Hold'em", CardTexts.GameHint(CardGame.Poker));
+    }
+
+    private static SlotView Slot(int balance = 500, int win = 0, int pending = 0, int spins = 1) => new(
+        balance, 1, spins, Enumerable.Repeat(SlotSymbol.Sugar, 15).ToList(), [], 0, null, [], 0, win, 0, 0, 0, false, pending,
+        SlotRules.GambleMaxSteps, [], null, false, [new SlotSeatView("alice", balance, win, 0), new SlotSeatView("bob", 620, 40, 3)]);
+
+    [Fact]
+    public void Slot_Texts()
+    {
+        var seats = new[] { Tables.Seat("alice", cards: 0), Tables.Seat("bob", cards: 0) };
+        var view = Tables.View(Id, "alice", TablePhase.Playing, seats) with { Game = CardGame.Slots, Slots = Slot(spins: 0) };
+        Assert.Equal("Bohnenrausch", CardTexts.GameName(CardGame.Slots));
+        Assert.StartsWith("Einsatz wählen und drehen", CardTexts.Status(view, "alice"));
+        Assert.Equal("Leider nichts – noch mal?", CardTexts.Status(view with { Slots = Slot() }, "alice"));
+        Assert.Equal("Gewinn: 40 Bohnen – einsammeln oder riskieren?", CardTexts.Status(view with { Slots = Slot(win: 40, pending: 40) }, "alice"));
+        Assert.Equal("Richtig! 80 Bohnen – noch mal oder einsammeln?",
+            CardTexts.Status(view with { Slots = Slot(win: 40, pending: 80) with { GambleCards = [true], GambleWon = true } }, "alice"));
+        Assert.Equal("Daneben – der Gewinn ist weg.", CardTexts.Status(view with { Slots = Slot(win: 40) with { GambleCards = [false], GambleWon = false } }, "alice"));
+        Assert.Equal("Gewinn: 40 Bohnen", CardTexts.Status(view with { Slots = Slot(win: 40) }, "alice"));
+
+        var triggered = Slot(win: 20) with { Triggered = true, Special = SlotSymbol.MokaPot, FreeSpinsLeft = 10, FreeSpinsTotal = 10 };
+        Assert.Equal("✨ 10 Freispiele! Spezialsymbol: Mokkakanne", CardTexts.Status(view with { Slots = triggered }, "alice"));
+        var running = triggered with { Triggered = false, FreeSpinsLeft = 7, FreeWin = 120 };
+        Assert.Equal("Freispiel 4 von 10 – bisher 120 Bohnen", CardTexts.Status(view with { Slots = running }, "alice"));
+        Assert.Equal("Freispiele vorbei: 120 Bohnen gewonnen!", CardTexts.Status(view with { Slots = running with { FreeSpinsLeft = 0 } }, "alice"));
+        Assert.StartsWith("Neue Tüte", CardTexts.Status(view with { Slots = Slot() with { NewBag = true } }, "alice"));
+        Assert.Equal("Die Automaten sind aus. Du gehst mit 500 Bohnen nach Hause.", CardTexts.Status(view with { Phase = TablePhase.Finished, Slots = Slot() }, "alice"));
+
+        Assert.Equal("🫘 620 · Freispiele", CardTexts.SeatInfo(view with { Slots = Slot() }, seats[1]));
+        var wins = Slot(win: 52) with
+        {
+            Lines = [new SlotLineWin(2, SlotSymbol.MokaPot, 3, 40)], ScatterWin = 2, Grid = [.. Enumerable.Repeat(SlotSymbol.GoldenBean, 3), .. Enumerable.Repeat(SlotSymbol.Sugar, 12)],
+            Special = SlotSymbol.Donut, Expanded = [0, 1, 3], ExpandedWin = 10,
+        };
+        Assert.Equal(["Linie 3: 3× Mokkakanne – 40", "3× Goldene Bohne – 2", "3× Donut ausgebreitet – 10"], CardTexts.SlotWins(wins));
+
+        var lobby = Tables.View(Id, "alice", TablePhase.Lobby, [Tables.Seat("alice"), Tables.Seat("bob", false)]) with { Game = CardGame.Slots };
+        Assert.Contains("Bohnenrausch", CardTexts.Invite(lobby, "bob"));
+        Assert.Contains("Freispiele", CardTexts.GameHint(CardGame.Slots));
+    }
 }
 
 public sealed class CardTablesTests : IDisposable
@@ -388,6 +459,37 @@ public sealed class CardTablesTests : IDisposable
             "OpenCardTable bob,lisa,max Saboteur",
             $"SaboteurMove {_id} Move 1,-1 - -1 -", $"SaboteurMove {_id} Vote 0,0 bob -1 -", $"SaboteurMove {_id} VentTo 0,0 - 3 -",
             $"SaboteurMove {_id} Chat 0,0 - -1 Bob war's!",
+        ], _f.Connection.Calls.Where(c => !c.StartsWith("Get")));
+    }
+
+    [Fact]
+    public async Task Slots_OpenAlone_MovesGoToTheServer()
+    {
+        await _tables.OpenAsync([], CardGame.Slots);
+        await _tables.SpinAsync(_id);
+        await _tables.SetSlotBetAsync(_id, 5);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _tables.SetSlotBetAsync(_id, 3));
+        await _tables.GambleAsync(_id, red: true);
+        await _tables.GambleAsync(_id, red: false);
+        await _tables.CollectAsync(_id);
+        Assert.Equal([
+            "OpenCardTable  Slots",
+            $"SlotMove {_id} Spin 0", $"SlotMove {_id} SetBet 5", $"SlotMove {_id} GambleRed 0", $"SlotMove {_id} GambleBlack 0", $"SlotMove {_id} Collect 0",
+        ], _f.Connection.Calls.Where(c => !c.StartsWith("Get")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _tables.OpenAsync([], CardGame.Blackjack));
+    }
+
+    [Fact]
+    public async Task Poker_OpenAndMoves_GoToTheServer()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _tables.OpenAsync([], CardGame.Poker));
+        await _tables.OpenAsync(["bob", "lisa"], CardGame.Poker);
+        await _tables.PokerAsync(_id, new PokerMove(PokerAction.Call));
+        await _tables.PokerAsync(_id, new PokerMove(PokerAction.Raise, 60));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _tables.PokerAsync(_id, new PokerMove(PokerAction.Raise)));
+        await _tables.PokerAsync(_id, new PokerMove(PokerAction.Fold));
+        Assert.Equal([
+            "OpenCardTable bob,lisa Poker", $"PokerMove {_id} Call 0", $"PokerMove {_id} Raise 60", $"PokerMove {_id} Fold 0",
         ], _f.Connection.Calls.Where(c => !c.StartsWith("Get")));
     }
 
