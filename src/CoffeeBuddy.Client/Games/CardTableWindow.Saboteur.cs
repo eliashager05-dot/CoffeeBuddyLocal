@@ -3,34 +3,48 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
+using CoffeeBuddy.Avatar;
 using CoffeeBuddy.Client.Requests;
 using CoffeeBuddy.Shared;
 
 namespace CoffeeBuddy.Client.Games;
 
 /// <summary>
-/// „Saboteur in der Rösterei“ im Tischfenster: die Map (Räume, Gänge, Stationen, Lüftungsschächte, Glocke), alle
-/// Figuren, die ich sehe (sanft animiert zwischen den Takten des Servers), Nebel außerhalb meiner Sicht, Aufgaben und
-/// Knöpfe; in der Krisensitzung statt der Map die Abstimmung mit Chat. Laufen mit WASD oder Pfeiltasten, E benutzen,
-/// Q koffeinfrei machen, R melden.
+/// „Saboteur in der Rösterei“ im Tischfenster: die Rösterei als Pixel-Art von schräg oben (Böden, Wände mit
+/// Vorderseite, Möbel), alle mit ihrem eigenen Avatar, eine Kamera, die mir folgt, Dunkelheit außerhalb meiner Sicht;
+/// rechts Übersichtskarte, Aufgaben und Knöpfe; in der Krisensitzung statt der Map die Abstimmung mit Chat.
+/// Laufen mit WASD oder Pfeiltasten, E benutzen, Q koffeinfrei machen, R melden.
 /// </summary>
 public sealed partial class CardTableWindow
 {
-    private const double Tile = 16;
+    private const double P = SaboteurArt.P;
+    private const double ViewWidth = 860, ViewHeight = 500;
     private const double SidebarWidth = 210;
+    private const int MiniScale = 4;
+    private static readonly TimeSpan Glide = SaboteurRules.Tick + TimeSpan.FromMilliseconds(20);
 
     private bool _sabBuilt;
     private readonly Grid _sab = new() { Margin = new Thickness(0, 4, 0, 6), Visibility = Visibility.Collapsed };
     private readonly Grid _sabPlay = new();
-    private readonly Canvas _map = new() { Width = SaboteurMap.Width * Tile, Height = SaboteurMap.Height * Tile, ClipToBounds = true };
-    private readonly Canvas _markers = new();
-    private readonly Canvas _actors = new();
-    private readonly Rectangle _fog = new() { Width = SaboteurMap.Width * Tile, Height = SaboteurMap.Height * Tile, IsHitTestVisible = false };
+    private readonly Canvas _world = new() { Width = SaboteurArt.MapWidth, Height = SaboteurArt.MapHeight };
+    private readonly TranslateTransform _camera = new();
+    private readonly Rectangle _fog = new() { Width = ViewWidth, Height = ViewHeight, IsHitTestVisible = false };
     private readonly RadialGradientBrush _fogMask = new() { MappingMode = BrushMappingMode.Absolute };
-    private readonly Dictionary<string, FrameworkElement> _actorViews = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, Image> _stationViews = [];
+    private readonly Dictionary<int, int> _stationTops = [];
+    private Image? _bellView;
+    private readonly Rectangle _ventGlow = new() { Width = P, Height = P, Stroke = Brushes.Gold, StrokeThickness = 2, RadiusX = 3, RadiusY = 3, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly Canvas _taskMarks = new() { IsHitTestVisible = false };
+    private readonly Dictionary<string, Actor> _actors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly DispatcherTimer _walkCheck = new() { Interval = TimeSpan.FromMilliseconds(120) };
 
     // Seitenleiste
+    private readonly Canvas _miniDots = new() { IsHitTestVisible = false };
+    private readonly Ellipse _miniMe = new() { Width = 7, Height = 7, Fill = Brushes.White, Stroke = Brushes.Black, StrokeThickness = 1.5 };
     private readonly TextBlock _role = new() { FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
     private readonly Border _progressFill = new() { HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
     private readonly TextBlock _progressText = new() { FontSize = 11, Foreground = Muted };
@@ -50,68 +64,83 @@ public sealed partial class CardTableWindow
     private readonly StackPanel _voteList = new();
     private readonly Button _skipVote = new() { Content = "Überspringen", Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
     private readonly StackPanel _chatLines = new();
-    private readonly ScrollViewer _chatScroll = new() { Height = 330, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    private readonly TextBox _chatInput = new() { MaxLength = SaboteurRules.MaxChatLength, Margin = new Thickness(0, 6, 6, 0), MinWidth = 260 };
+    private readonly ScrollViewer _chatScroll = new() { Height = 360, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly TextBox _chatInput = new() { MaxLength = SaboteurRules.MaxChatLength, Margin = new Thickness(0, 6, 6, 0), MinWidth = 300 };
     private readonly Button _chatSend = new() { Content = "Senden", Margin = new Thickness(0, 6, 0, 0) };
 
     private readonly HashSet<Key> _keys = [];
     private (int Dx, int Dy) _sentDirection;
+    private bool _cameraPlaced;
+
+    /// <summary>Eine Figur auf der Map: Avatar mit Namen und Schatten; merkt sich, ob sie gerade läuft.</summary>
+    private sealed class Actor
+    {
+        public required Grid Root { get; init; }
+        public required AvatarView Avatar { get; init; }
+        public required TextBlock Name { get; init; }
+        public double X = double.NaN, Y = double.NaN;
+        public DateTime MovedAt;
+        public bool Body;
+    }
 
     private static Button SideButton(string text) => new() { Content = text, Margin = new Thickness(0, 0, 0, 6), HorizontalAlignment = HorizontalAlignment.Stretch };
 
     private void BuildSaboteur(Panel card)
     {
         _sabBuilt = true;
-        Width = SaboteurMap.Width * Tile + SidebarWidth + 36 + 30 + 16 + 16;
+        Width = ViewWidth + SidebarWidth + 12 + 30 + 36 + 16;
 
-        // --- Map ---
-        _map.Children.Add(new Rectangle { Width = _map.Width, Height = _map.Height, Fill = WishBack });
-        foreach (var hall in SaboteurMap.Halls)
-            _map.Children.Add(Place(new Rectangle { Width = hall.W * Tile, Height = hall.H * Tile, Fill = Frozen(0x8C, 0x7C, 0x6C) }, hall.X, hall.Y));
-        foreach (var room in SaboteurMap.Rooms)
+        // --- Welt: Map-Bild, Möbel, Stationen (nach Tiefe sortiert), Figuren kommen dazu ---
+        var map = new Image { Source = ToBitmap(SaboteurArt.Map()), Width = SaboteurArt.MapWidth, Height = SaboteurArt.MapHeight };
+        RenderOptions.SetBitmapScalingMode(map, BitmapScalingMode.NearestNeighbor);
+        Panel.SetZIndex(map, int.MinValue);
+        _world.Children.Add(map);
+        foreach (var st in SaboteurMap.Stations)
         {
-            _map.Children.Add(Place(new Rectangle
-            {
-                Width = room.W * Tile, Height = room.H * Tile, Fill = Rgb(room.Color), Stroke = Frozen(0x3A, 0x2A, 0x2E), StrokeThickness = 2,
-            }, room.X, room.Y));
-            _map.Children.Add(Place(new TextBlock
-            {
-                Text = room.Name.ToUpperInvariant(), FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Ink, Opacity = 0.55,
-                Margin = new Thickness(4, 2, 0, 0),
-            }, room.X, room.Y));
+            var art = SaboteurArt.Station(st.Id);
+            _stationTops[st.Id] = art.TopRow();
+            var img = Sprite(art, st.X, st.Y, CardTexts.TaskName(st.Id));
+            _stationViews[st.Id] = img;
+            _world.Children.Add(img);
         }
-        foreach (var station in SaboteurMap.Stations)
-            _map.Children.Add(Place(new Border
-            {
-                Width = Tile - 2, Height = Tile - 2, Margin = new Thickness(1), CornerRadius = new CornerRadius(2),
-                Background = Frozen(0x6B, 0x5B, 0x4B), BorderBrush = Ink, BorderThickness = new Thickness(1), ToolTip = CardTexts.TaskName(station.Id),
-            }, station.X, station.Y));
-        foreach (var vent in SaboteurMap.Vents)
-            _map.Children.Add(Place(new Border
-            {
-                Width = Tile, Height = Tile, Background = Frozen(0x4A, 0x4A, 0x50), BorderBrush = Ink, BorderThickness = new Thickness(1),
-                ToolTip = $"Lüftungsschacht ({vent.Room})",
-                Child = new TextBlock { Text = "≡", FontSize = 13, Foreground = Frozen(0xB0, 0xB0, 0xB8), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -3, 0, 0) },
-            }, vent.X, vent.Y));
-        _map.Children.Add(Place(new TextBlock
+        foreach (var prop in SaboteurMap.Props)
         {
-            Text = "🔔", FontSize = 14, ToolTip = "Glocke: Krisensitzung einberufen (einmal pro Person)",
-        }, SaboteurMap.Bell.X, SaboteurMap.Bell.Y));
-        _map.Children.Add(_markers);
+            var img = Sprite(SaboteurArt.Prop(prop.Kind), prop.X, prop.Y,
+                prop.Kind == SaboteurPropKind.Bell ? "Glocke: Krisensitzung einberufen (einmal pro Person)" : null);
+            if (!prop.Solid) Panel.SetZIndex(img, (int)((prop.Y + 0.4) * P));   // man läuft davor und dahinter vorbei
+            if (prop.Kind == SaboteurPropKind.Bell) _bellView = img;
+            _world.Children.Add(img);
+        }
+        Panel.SetZIndex(_ventGlow, int.MinValue + 1);
+        _world.Children.Add(_ventGlow);
+        Panel.SetZIndex(_taskMarks, int.MaxValue);
+        _world.Children.Add(_taskMarks);
+        _world.RenderTransform = _camera;
+
         _fogMask.GradientStops.Add(new GradientStop(Colors.Transparent, 0));
-        _fogMask.GradientStops.Add(new GradientStop(Colors.Transparent, 0.8));
+        _fogMask.GradientStops.Add(new GradientStop(Colors.Transparent, 0.78));
         _fogMask.GradientStops.Add(new GradientStop(Colors.Black, 1));
-        _fog.Fill = new SolidColorBrush(Color.FromArgb(0xC8, 0x14, 0x10, 0x18));
+        _fog.Fill = new SolidColorBrush(Color.FromArgb(0xD2, 0x10, 0x0C, 0x16));
         _fog.OpacityMask = _fogMask;
-        _map.Children.Add(_fog);
-        _map.Children.Add(_actors);
-        var mapFrame = new Border { BorderBrush = Ink, BorderThickness = new Thickness(3), Child = _map, VerticalAlignment = VerticalAlignment.Top };
+
+        var viewport = new Grid { Width = ViewWidth, Height = ViewHeight, ClipToBounds = true, Background = Frozen(0x1C, 0x17, 0x20) };
+        viewport.Children.Add(new Canvas { Children = { _world } });
+        viewport.Children.Add(_fog);
+        var mapFrame = new Border { BorderBrush = Ink, BorderThickness = new Thickness(3), Child = viewport, VerticalAlignment = VerticalAlignment.Top };
 
         // --- Seitenleiste ---
         var side = new StackPanel { Width = SidebarWidth, Margin = new Thickness(12, 0, 0, 0) };
+        var mini = new Image { Source = ToBitmap(SaboteurArt.Minimap(MiniScale)), Width = SaboteurMap.Width * MiniScale, Height = SaboteurMap.Height * MiniScale };
+        RenderOptions.SetBitmapScalingMode(mini, BitmapScalingMode.NearestNeighbor);
+        _miniDots.Children.Add(_miniMe);
+        side.Children.Add(new Border
+        {
+            BorderBrush = Ink, BorderThickness = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8),
+            Child = new Grid { Children = { mini, _miniDots } },
+        });
         side.Children.Add(_role);
         side.Children.Add(new TextBlock { Text = "TEAM-FORTSCHRITT", Style = (Style)Resources["Heading"] });
-        _progressFill.Background = Frozen(0x4E, 0x8A, 0x3A);
+        _progressFill.Background = Win;
         side.Children.Add(new Border
         {
             Height = 14, BorderBrush = Ink, BorderThickness = new Thickness(2), Background = Paper,
@@ -127,7 +156,7 @@ public sealed partial class CardTableWindow
         side.Children.Add(new TextBlock
         {
             Text = "Laufen: WASD oder Pfeiltasten\nE benutzen · R melden · Q koffeinfrei", FontSize = 11, Foreground = Muted,
-            Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap,
         });
 
         _sabPlay.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -142,7 +171,7 @@ public sealed partial class CardTableWindow
         _ventOutBtn.Click += (_, _) => Fire(new SaboteurMove(SaboteurAction.VentOut));
 
         // --- Krisensitzung ---
-        var left = new StackPanel { Width = 360, Margin = new Thickness(0, 0, 18, 0) };
+        var left = new StackPanel { Width = 400, Margin = new Thickness(0, 0, 18, 0) };
         left.Children.Add(_meetingHead);
         left.Children.Add(_meetingInfo);
         left.Children.Add(_voteList);
@@ -151,10 +180,11 @@ public sealed partial class CardTableWindow
         var right = new StackPanel();
         right.Children.Add(new TextBlock { Text = "WER WAR'S?", Style = (Style)Resources["Heading"] });
         _chatScroll.Content = _chatLines;
-        right.Children.Add(new Border { BorderBrush = Ink, BorderThickness = new Thickness(2), Background = Paper, Padding = new Thickness(6), Child = _chatScroll, Width = 400 });
-        var input = new StackPanel { Orientation = Orientation.Horizontal };
-        input.Children.Add(_chatInput);
+        right.Children.Add(new Border { BorderBrush = Ink, BorderThickness = new Thickness(2), Background = Paper, Padding = new Thickness(6), Child = _chatScroll, Width = 560 });
+        var input = new DockPanel();
+        DockPanel.SetDock(_chatSend, Dock.Right);
         input.Children.Add(_chatSend);
+        input.Children.Add(_chatInput);
         right.Children.Add(input);
         _chatSend.Click += (_, _) => SendChat();
         _chatInput.KeyDown += (_, e) =>
@@ -180,6 +210,27 @@ public sealed partial class CardTableWindow
             _keys.Clear();
             SendDirection();
         };
+        _walkCheck.Tick += (_, _) => StopIdleWalkers();
+        _walkCheck.Start();
+        Closed += (_, _) => _walkCheck.Stop();
+    }
+
+    private static BitmapSource ToBitmap(PixelImage img)
+    {
+        var bmp = BitmapSource.Create(img.Width, img.Height, 96, 96, PixelFormats.Bgra32, null, img.ToBgra(), img.Width * 4);
+        bmp.Freeze();
+        return bmp;
+    }
+
+    /// <summary>Möbel/Station: unten bündig mit ihrer Kachel, nach Tiefe sortiert (wer davor steht, verdeckt sie).</summary>
+    private static Image Sprite(PixelImage art, int x, int y, string? tip)
+    {
+        var img = new Image { Source = ToBitmap(art), Width = art.Width, Height = art.Height, ToolTip = tip };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
+        Canvas.SetLeft(img, x * P);
+        Canvas.SetTop(img, (y + 1) * P - art.Height);
+        Panel.SetZIndex(img, (int)((y + 1) * P) - 1);
+        return img;
     }
 
     // ---------- Darstellung ----------
@@ -200,7 +251,11 @@ public sealed partial class CardTableWindow
             _keys.Clear();
             _sentDirection = (0, 0);
         }
-        if (meeting) RenderMeeting(v, s);
+        if (meeting)
+        {
+            _cameraPlaced = false;   // nach der Sitzung stehen alle woanders: Kamera springt
+            RenderMeeting(v, s);
+        }
         else RenderMap(v, s);
     }
 
@@ -208,74 +263,197 @@ public sealed partial class CardTableWindow
     {
         var me = s.Players.FirstOrDefault(p => CardTexts.IsMe(p.UserId, _me));
         var ghost = me is null || me.Asleep;
+        var over = s.Phase == SaboteurPhase.Over;
+        var roaming = s.Phase == SaboteurPhase.Roaming && !_closed && v.Phase == TablePhase.Playing;
 
-        // Nebel: rund um mich frei, sonst dunkel; Geister und das Spielende sehen alles
-        var vision = (s.IAmSaboteur ? SaboteurRules.SaboteurVision : SaboteurRules.CrewVision) * Tile;
-        _fog.Visibility = ghost || s.Phase == SaboteurPhase.Over ? Visibility.Collapsed : Visibility.Visible;
-        if (me is not null)
+        // Kamera folgt mir (am Rand bleibt sie stehen)
+        var (fx, fy) = me is null ? (SaboteurMap.Spawn.X, SaboteurMap.Spawn.Y) : (me.X, me.Y);
+        var camX = Math.Clamp(fx * P - ViewWidth / 2, 0, SaboteurArt.MapWidth - ViewWidth);
+        var camY = Math.Clamp(fy * P - 20 - ViewHeight / 2, 0, SaboteurArt.MapHeight - ViewHeight);
+        var jump = !_cameraPlaced || Math.Abs(-_camera.X - camX) > 3 * P || Math.Abs(-_camera.Y - camY) > 3 * P;
+        Animate(_camera, TranslateTransform.XProperty, -camX, jump);
+        Animate(_camera, TranslateTransform.YProperty, -camY, jump);
+        _cameraPlaced = true;
+
+        // Dunkelheit außerhalb meiner Sicht; Geister und das Spielende sehen alles
+        _fog.Visibility = ghost || over ? Visibility.Collapsed : Visibility.Visible;
+        var vision = (s.IAmSaboteur ? SaboteurRules.SaboteurVision : SaboteurRules.CrewVision) * P;
+        _fogMask.RadiusX = _fogMask.RadiusY = vision;
+        var center = new Point(fx * P - camX, fy * P - 24 - camY);
+        if (jump)
         {
-            var center = new Point(me.X * Tile, me.Y * Tile);
+            _fogMask.BeginAnimation(RadialGradientBrush.CenterProperty, null);
+            _fogMask.BeginAnimation(RadialGradientBrush.GradientOriginProperty, null);
             _fogMask.Center = _fogMask.GradientOrigin = center;
-            _fogMask.RadiusX = _fogMask.RadiusY = vision;
         }
-
-        // Meine Aufgaben als Marker auf der Map
-        _markers.Children.Clear();
-        foreach (var task in s.Tasks)
+        else
         {
-            var station = SaboteurMap.Stations[task.Station];
-            _markers.Children.Add(Place(new TextBlock
-            {
-                Text = task.Done ? "✓" : "!", FontSize = 13, FontWeight = FontWeights.Bold,
-                Foreground = task.Done ? Win : s.IAmSaboteur ? Muted : Turn,
-                Margin = new Thickness(4, -14, 0, 0), IsHitTestVisible = false,
-            }, station.X, station.Y));
+            _fogMask.BeginAnimation(RadialGradientBrush.CenterProperty, new PointAnimation(center, Glide));
+            _fogMask.BeginAnimation(RadialGradientBrush.GradientOriginProperty, new PointAnimation(center, Glide));
         }
 
         // Figuren und Schlafende
+        var avatars = v.Seats.ToDictionary(x => x.UserId, x => x.Avatar, StringComparer.OrdinalIgnoreCase);
         var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var body in s.Bodies)
         {
             var key = "body:" + body.UserId;
             wanted.Add(key);
-            if (!_actorViews.TryGetValue(key, out var element))
-            {
-                element = BodyView(v, body);
-                _actorViews[key] = element;
-                _actors.Children.Add(element);
-            }
-            MoveTo(element, body.X, body.Y, animate: false);
+            var actor = ActorFor(key, v, body.UserId, avatars, body: true);
+            Place(actor, body.X, body.Y);
         }
+        var target = roaming && me is not null ? SabotageTarget(s, me) : null;
         foreach (var p in s.Players)
         {
-            var key = p.UserId;
-            wanted.Add(key);
-            if (!_actorViews.TryGetValue(key, out var element))
-            {
-                element = ActorView(v, p);
-                _actorViews[key] = element;
-                _actors.Children.Add(element);
-            }
-            element.Opacity = p.Asleep ? 0.45 : 1;
-            if (element is FrameworkElement { Tag: TextBlock name })
-                name.Foreground = p.Saboteur ? Accent : Brushes.White;
-            MoveTo(element, p.X, p.Y, animate: true);
+            wanted.Add(p.UserId);
+            var actor = ActorFor(p.UserId, v, p.UserId, avatars, body: false);
+            var mine = CardTexts.IsMe(p.UserId, _me);
+            actor.Root.Opacity = p.Asleep ? 0.45 : mine && s.Vent is not null ? 0.35 : 1;
+            actor.Name.Foreground = p.Saboteur ? Accent : mine ? Turn : Brushes.White;
+            actor.Avatar.Effect = target is not null && target.UserId == p.UserId
+                ? new DropShadowEffect { Color = Colors.Red, ShadowDepth = 0, BlurRadius = 10, Opacity = 1 } : null;
+            Place(actor, p.X, p.Y);
         }
-        foreach (var gone in _actorViews.Keys.Where(k => !wanted.Contains(k)).ToList())
+        foreach (var gone in _actors.Keys.Where(k => !wanted.Contains(k)).ToList())
         {
-            _actors.Children.Remove(_actorViews[gone]);
-            _actorViews.Remove(gone);
+            _world.Children.Remove(_actors[gone].Root);
+            _actors.Remove(gone);
         }
 
-        RenderSidebar(v, s, me);
+        // Meine Aufgaben: „!“ über der Station, die nächste benutzbare leuchtet
+        _taskMarks.Children.Clear();
+        foreach (var task in s.Tasks.Where(t => !t.Done))
+        {
+            var st = SaboteurMap.Stations[task.Station];
+            var mark = new TextBlock
+            {
+                Text = "!", FontSize = 20, FontWeight = FontWeights.Bold, Foreground = s.IAmSaboteur ? Muted : Turn,
+                Effect = new DropShadowEffect { ShadowDepth = 1.5, BlurRadius = 0, Opacity = 1, Color = Colors.Black },
+                RenderTransform = new TranslateTransform(),
+            };
+            Canvas.SetLeft(mark, st.X * P + 12);
+            Canvas.SetTop(mark, (st.Y + 1) * P - SaboteurArt.SpriteHeight + _stationTops[st.Id] - 28);
+            mark.RenderTransform.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(0, -5, TimeSpan.FromMilliseconds(450)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+            _taskMarks.Children.Add(mark);
+        }
+        var use = roaming && me is not null ? UseTarget(s, me) : null;
+        foreach (var (id, img) in _stationViews)
+            img.Effect = use is { Action: SaboteurAction.Task, Station: var sid } && sid == id ? Glow() : null;
+        if (_bellView is not null) _bellView.Effect = use?.Action == SaboteurAction.Bell ? Glow() : null;
+        if (use is { Action: SaboteurAction.VentIn, Vent: { } vent })
+        {
+            Canvas.SetLeft(_ventGlow, SaboteurMap.Vents[vent].X * P);
+            Canvas.SetTop(_ventGlow, SaboteurMap.Vents[vent].Y * P);
+            _ventGlow.Visibility = Visibility.Visible;
+        }
+        else _ventGlow.Visibility = Visibility.Collapsed;
+
+        // Übersichtskarte
+        _miniDots.Children.Clear();
+        foreach (var task in s.Tasks.Where(t => !t.Done))
+        {
+            var st = SaboteurMap.Stations[task.Station];
+            _miniDots.Children.Add(PlaceMini(new Rectangle { Width = 4, Height = 4, Fill = s.IAmSaboteur ? Muted : Turn }, st.X + 0.5, st.Y + 0.5));
+        }
+        if (me is not null) _miniDots.Children.Add(PlaceMini(_miniMe, me.X, me.Y));
+
+        RenderSidebar(v, s, me, use?.Action);
     }
 
-    private void RenderSidebar(CardTableView v, SaboteurView s, SaboteurPlayer? me)
+    private static DropShadowEffect Glow() => new() { Color = Color.FromRgb(0xFF, 0xE0, 0x6A), ShadowDepth = 0, BlurRadius = 12, Opacity = 1 };
+
+    private static UIElement PlaceMini(FrameworkElement e, double x, double y)
+    {
+        Canvas.SetLeft(e, x * MiniScale - e.Width / 2);
+        Canvas.SetTop(e, y * MiniScale - e.Height / 2);
+        return e;
+    }
+
+    private Actor ActorFor(string key, CardTableView v, string userId, Dictionary<string, AvatarRecipe?> avatars, bool body)
+    {
+        if (_actors.TryGetValue(key, out var actor)) return actor;
+        var recipe = (avatars.GetValueOrDefault(userId) ?? new AvatarRecipe()).Sanitize();
+        var avatar = new AvatarView { Recipe = recipe, Animation = "idle", Blink = body };
+        var frame = new Viewbox { Width = 80, Height = 80, Child = avatar, Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(frame, BitmapScalingMode.NearestNeighbor);
+        var name = new TextBlock
+        {
+            Text = (body ? "💤 " : "") + CardTexts.NameOf(v, userId), FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+            TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 110,
+            Effect = new DropShadowEffect { ShadowDepth = 1, BlurRadius = 0, Opacity = 1, Color = Colors.Black },
+        };
+        // 120 breit, 100 hoch: Name oben, Avatar darunter, die Füße liegen bei (60, 97)
+        var root = new Grid { Width = 120, Height = 100, IsHitTestVisible = false };
+        root.Children.Add(new Ellipse
+        {
+            Width = 30, Height = 9, Fill = new SolidColorBrush(Color.FromArgb(0x55, 0, 0, 0)),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 92, 0, 0),
+        });
+        frame.HorizontalAlignment = HorizontalAlignment.Center;
+        frame.VerticalAlignment = VerticalAlignment.Top;
+        frame.Margin = new Thickness(0, 20, 0, 0);
+        if (body)
+        {
+            // liegt auf der Seite
+            frame.RenderTransformOrigin = new Point(0.5, 0.8);
+            frame.RenderTransform = new RotateTransform(-90);
+            frame.Margin = new Thickness(0, 26, 0, 0);
+            name.Margin = new Thickness(0, 30, 0, 0);
+        }
+        root.Children.Add(frame);
+        root.Children.Add(name);
+        actor = new Actor { Root = root, Avatar = avatar, Name = name, Body = body };
+        _actors[key] = actor;
+        _world.Children.Add(root);
+        return actor;
+    }
+
+    /// <summary>Figur an ihre Stelle; kleine Schritte gleiten in einem Takt dorthin, Sprünge (Schacht, Sitzung) nicht.</summary>
+    private static void Place(Actor actor, double x, double y)
+    {
+        var moved = !double.IsNaN(actor.X) && (Math.Abs(actor.X - x) > 0.01 || Math.Abs(actor.Y - y) > 0.01);
+        var jump = double.IsNaN(actor.X) || Math.Abs(actor.X - x) > 3 || Math.Abs(actor.Y - y) > 3;
+        if (!actor.Body && moved && !jump)
+        {
+            actor.MovedAt = DateTime.UtcNow;
+            if (Math.Abs(x - actor.X) > 0.01) actor.Avatar.Mirrored = x < actor.X;
+            actor.Avatar.Animation = "walk";
+        }
+        actor.X = x;
+        actor.Y = y;
+        Panel.SetZIndex(actor.Root, (int)(y * P));
+        Animate(actor.Root, Canvas.LeftProperty, x * P - 60, jump);
+        Animate(actor.Root, Canvas.TopProperty, y * P - 97, jump);
+    }
+
+    /// <summary>Wer seit einem Moment nicht mehr weitergekommen ist, bleibt stehen.</summary>
+    private void StopIdleWalkers()
+    {
+        var now = DateTime.UtcNow;
+        foreach (var actor in _actors.Values)
+            if (actor.Avatar.Animation == "walk" && now - actor.MovedAt > TimeSpan.FromMilliseconds(260))
+                actor.Avatar.Animation = "idle";
+    }
+
+    private static void Animate(DependencyObject target, DependencyProperty property, double to, bool jump)
+    {
+        var animatable = (IAnimatable)target;
+        if (jump)
+        {
+            animatable.BeginAnimation(property, null);
+            target.SetValue(property, to);
+            return;
+        }
+        animatable.BeginAnimation(property, new DoubleAnimation(to, Glide));
+    }
+
+    private void RenderSidebar(CardTableView v, SaboteurView s, SaboteurPlayer? me, SaboteurAction? use)
     {
         var asleep = me is null || me.Asleep;
         _role.Text = s.IAmSaboteur ? "🕵️ Du bist SABOTEUR" : "☕ Du gehörst zum TEAM";
         _role.Foreground = s.IAmSaboteur ? Accent : Ink;
-        if (me is not null) _role.Text += $" ({CardTexts.ColorName(me.Color)})";
         if (asleep) _role.Text += " – 😴 eingeschlafen";
         _progressFill.Width = Math.Max(0, (SidebarWidth - 4) * s.Progress);
         _progressText.Text = $"{Math.Round(s.Progress * 100)} % erledigt";
@@ -292,7 +470,6 @@ public sealed partial class CardTableWindow
 
         // Knöpfe je nach dem, was in der Nähe ist
         var roaming = s.Phase == SaboteurPhase.Roaming && !_closed && v.Phase == TablePhase.Playing;
-        var use = roaming && me is not null ? UseTarget(s, me) : null;
         Show(_useBtn, use is not null && s.Vent is null);
         _useBtn.Content = use switch
         {
@@ -338,17 +515,13 @@ public sealed partial class CardTableWindow
         {
             var asleep = s.Asleep.Any(a => CardTexts.IsMe(a, seat.UserId));
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4), LastChildFill = true };
-            row.Children.Add(new Ellipse
-            {
-                Width = 14, Height = 14, Margin = new Thickness(0, 0, 8, 0), Stroke = Ink, StrokeThickness = 1.5,
-                Fill = colors.TryGetValue(seat.UserId, out var c) ? Rgb(SaboteurRules.Colors[c]) : Muted,
-            });
+            row.Children.Add(Head(seat.Avatar, asleep));
             var received = s.Voted.Count(x => x.Value != "?" && CardTexts.IsMe(x.Value, seat.UserId));
             var status = asleep ? "😴" : s.Voted.Keys.Any(k => CardTexts.IsMe(k, seat.UserId)) ? (result ? "" : "✓ hat abgestimmt") : "";
             if (result && received > 0) status = $"{received}× gewählt {status}";
             if (canVote && !asleep)
             {
-                var b = new Button { Content = "Stimme", Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(8, 0, 0, 0) };
+                var b = new Button { Content = "Stimme", Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
                 var target = seat.UserId;
                 b.Click += (_, _) => Fire(new SaboteurMove(SaboteurAction.Vote, Target: target));
                 DockPanel.SetDock(b, Dock.Right);
@@ -382,6 +555,22 @@ public sealed partial class CardTableWindow
         _chatInput.IsEnabled = _chatSend.IsEnabled = !result && meAwake && !_closed;
     }
 
+    /// <summary>Nur der Kopf des Avatars (für die Abstimmungsliste).</summary>
+    private static FrameworkElement Head(AvatarRecipe? recipe, bool asleep)
+    {
+        var avatar = new AvatarView { Recipe = (recipe ?? new AvatarRecipe()).Sanitize(), Animation = asleep ? "sad" : "idle", Loop = !asleep, Blink = asleep };
+        var box = new Viewbox { Width = 60, Height = 60, Child = avatar };
+        RenderOptions.SetBitmapScalingMode(box, BitmapScalingMode.NearestNeighbor);
+        Canvas.SetLeft(box, -14);
+        Canvas.SetTop(box, -6);
+        return new Border
+        {
+            Width = 32, Height = 32, Margin = new Thickness(0, 0, 8, 0), BorderBrush = Ink, BorderThickness = new Thickness(2),
+            Background = Paper, Opacity = asleep ? 0.5 : 1,
+            Child = new Canvas { ClipToBounds = true, Children = { box } },
+        };
+    }
+
     /// <summary>Countdowns (Sitzung, Aufgabe, Sabotage) – jede Sekunde.</summary>
     private void UpdateSaboteurClock()
     {
@@ -394,58 +583,6 @@ public sealed partial class CardTableWindow
             _sabotageBtn.Content = "☕ Koffeinfrei (Q)";
         if (s.Phase is SaboteurPhase.Meeting or SaboteurPhase.Result && s.PhaseEndsAt is { } end)
             _meetingHead.Text = (s.Phase == SaboteurPhase.Result ? "🗳️ ERGEBNIS" : "🚨 KRISENSITZUNG") + $"  ({CardTexts.Remaining(end - now)})";
-    }
-
-    private FrameworkElement ActorView(CardTableView v, SaboteurPlayer p)
-    {
-        var me = CardTexts.IsMe(p.UserId, _me);
-        var name = new TextBlock
-        {
-            Text = CardTexts.NameOf(v, p.UserId), FontSize = 9, FontWeight = FontWeights.Bold, Foreground = Brushes.White,
-            HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 76,
-            Effect = new System.Windows.Media.Effects.DropShadowEffect { ShadowDepth = 1, BlurRadius = 0, Opacity = 0.9 },
-        };
-        var figure = new Grid { Width = Tile, Height = Tile, HorizontalAlignment = HorizontalAlignment.Center };
-        figure.Children.Add(new Ellipse { Fill = Rgb(SaboteurRules.Colors[p.Color]), Stroke = me ? Turn : Ink, StrokeThickness = me ? 2.5 : 1.5 });
-        // kleiner Milchschaum-Klecks als „Gesicht“
-        figure.Children.Add(new Ellipse { Width = 7, Height = 4, Fill = Cream, Margin = new Thickness(5, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top });
-        var panel = new StackPanel { Width = 80, IsHitTestVisible = false, Tag = name };
-        panel.Children.Add(name);
-        panel.Children.Add(figure);
-        return panel;
-    }
-
-    private static FrameworkElement BodyView(CardTableView v, SaboteurBody body)
-    {
-        var panel = new StackPanel { Width = 80, IsHitTestVisible = false };
-        panel.Children.Add(new TextBlock { Text = "💤 " + CardTexts.NameOf(v, body.UserId), FontSize = 9, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center });
-        panel.Children.Add(new Ellipse
-        {
-            Width = Tile, Height = Tile * 0.55, Fill = Rgb(SaboteurRules.Colors[body.Color]), Stroke = Ink, StrokeThickness = 1.5,
-            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, Tile * 0.25, 0, 0),
-        });
-        return panel;
-    }
-
-    /// <summary>Figur an die Stelle setzen; kleine Schritte gleiten in einem Takt dorthin, Sprünge (Schacht, Sitzung) nicht.</summary>
-    private static void MoveTo(FrameworkElement element, double x, double y, bool animate)
-    {
-        var left = x * Tile - 40;
-        var top = y * Tile - 12 - Tile / 2;
-        var currentLeft = Canvas.GetLeft(element);
-        var currentTop = Canvas.GetTop(element);
-        var jump = double.IsNaN(currentLeft) || Math.Abs(currentLeft - left) > 3 * Tile || Math.Abs(currentTop - top) > 3 * Tile;
-        if (!animate || jump)
-        {
-            element.BeginAnimation(Canvas.LeftProperty, null);
-            element.BeginAnimation(Canvas.TopProperty, null);
-            Canvas.SetLeft(element, left);
-            Canvas.SetTop(element, top);
-            return;
-        }
-        var duration = SaboteurRules.Tick + TimeSpan.FromMilliseconds(20);
-        element.BeginAnimation(Canvas.LeftProperty, new DoubleAnimation(left, duration));
-        element.BeginAnimation(Canvas.TopProperty, new DoubleAnimation(top, duration));
     }
 
     // ---------- Eingaben ----------
@@ -494,7 +631,11 @@ public sealed partial class CardTableWindow
     private void Use()
     {
         if (_view.Saboteur is not { } s || s.Players.FirstOrDefault(p => CardTexts.IsMe(p.UserId, _me)) is not { } me) return;
-        if (UseTarget(s, me) is { } action) Fire(new SaboteurMove(action));
+        if (UseTarget(s, me) is { } use)
+        {
+            if (use.Action == SaboteurAction.Task) _sentDirection = (0, 0);   // eine Aufgabe hält mich an
+            Fire(new SaboteurMove(use.Action));
+        }
     }
 
     private void Sabotage()
@@ -526,22 +667,26 @@ public sealed partial class CardTableWindow
 
     // ---------- Was ist in der Nähe? (der Server prüft es noch einmal) ----------
 
-    /// <summary>„E“: Aufgabe vor Schacht vor Glocke.</summary>
-    private static SaboteurAction? UseTarget(SaboteurView s, SaboteurPlayer me)
+    /// <summary>„E“: Aufgabe vor Schacht vor Glocke – mit der Station bzw. dem Schacht, der leuchten soll.</summary>
+    private static (SaboteurAction Action, int? Station, int? Vent)? UseTarget(SaboteurView s, SaboteurPlayer me)
     {
         if (s.Vent is not null) return null;
-        if (!s.IAmSaboteur && s.Tasks.Any(t => !t.Done && Near(me, SaboteurMap.Stations[t.Station].X + 0.5, SaboteurMap.Stations[t.Station].Y + 0.5, SaboteurRules.UseRange)))
-            return SaboteurAction.Task;
+        if (!s.IAmSaboteur)
+        {
+            var station = s.Tasks.Where(t => !t.Done).Select(t => SaboteurMap.Stations[t.Station])
+                .FirstOrDefault(st => Near(me, st.X + 0.5, st.Y + 0.5, SaboteurRules.UseRange));
+            if (station is not null) return (SaboteurAction.Task, station.Id, null);
+        }
         if (me.Asleep) return null;
-        if (s.IAmSaboteur && SaboteurMap.Vents.Any(v => Near(me, v.X + 0.5, v.Y + 0.5, SaboteurRules.UseRange)))
-            return SaboteurAction.VentIn;
+        if (s.IAmSaboteur && SaboteurMap.Vents.FirstOrDefault(v => Near(me, v.X + 0.5, v.Y + 0.5, SaboteurRules.UseRange)) is { } vent)
+            return (SaboteurAction.VentIn, null, vent.Id);
         if (s.BellLeft && Near(me, SaboteurMap.Bell.X + 0.5, SaboteurMap.Bell.Y + 0.5, SaboteurRules.UseRange + 0.5))
-            return SaboteurAction.Bell;
+            return (SaboteurAction.Bell, null, null);
         return null;
     }
 
     private static SaboteurPlayer? SabotageTarget(SaboteurView s, SaboteurPlayer me) =>
-        me.Asleep || s.Vent is not null ? null
+        !s.IAmSaboteur || me.Asleep || s.Vent is not null ? null
             : s.Players.Where(p => !p.Asleep && !p.Saboteur && p.UserId != me.UserId && Near(me, p.X, p.Y, SaboteurRules.SabotageRange))
                 .MinBy(p => SaboteurRules.Distance(me.X, me.Y, p.X, p.Y));
 
@@ -549,8 +694,8 @@ public sealed partial class CardTableWindow
 
     private static bool Near(SaboteurPlayer me, double x, double y, double range) => SaboteurRules.Distance(me.X, me.Y, x, y) <= range;
 
-    /// <summary>Farben der Plätze, soweit bekannt (aus allem, was ich gerade sehe oder gesehen habe).</summary>
-    private Dictionary<string, int> SeatColors(CardTableView v)
+    /// <summary>Farben der Plätze (für die Namen im Chat), soweit bekannt.</summary>
+    private static Dictionary<string, int> SeatColors(CardTableView v)
     {
         // Farben vergibt der Server in Sitzreihenfolge beim Start
         var colors = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -558,13 +703,6 @@ public sealed partial class CardTableWindow
         if (v.Saboteur is { } s)
             foreach (var p in s.Players) colors[p.UserId] = p.Color;
         return colors;
-    }
-
-    private static T Place<T>(T element, double x, double y) where T : UIElement
-    {
-        Canvas.SetLeft(element, x * Tile);
-        Canvas.SetTop(element, y * Tile);
-        return element;
     }
 
     private static SolidColorBrush Rgb(uint rgb) => Frozen((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);

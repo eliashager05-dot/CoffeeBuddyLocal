@@ -26,7 +26,23 @@ public class SaboteurMapTests
                 if (SaboteurMap.Walkable(x, y)) floor++;
         Assert.Equal(floor, seen.Count);   // keine abgeschnittenen Ecken
 
-        Assert.All(SaboteurMap.Stations, s => Assert.Contains((s.X, s.Y), seen));
+        // Stationen und Möbel sind fest; an jede Station kommt man heran
+        Assert.All(SaboteurMap.Stations, s =>
+        {
+            Assert.True(SaboteurMap.IsFloor(s.X, s.Y));
+            Assert.False(SaboteurMap.Walkable(s.X, s.Y));
+            var (fx, fy) = Front(s);
+            Assert.Contains(((int)fx, (int)fy), seen);
+            Assert.True(SaboteurRules.Distance(fx, fy, s.X + 0.5, s.Y + 0.5) <= SaboteurRules.UseRange);
+        });
+        Assert.All(SaboteurMap.Props, p =>
+        {
+            Assert.True(SaboteurMap.IsFloor(p.X, p.Y));
+            Assert.DoesNotContain(SaboteurMap.Stations, s => (s.X, s.Y) == (p.X, p.Y));
+            Assert.DoesNotContain(SaboteurMap.Vents, v => (v.X, v.Y) == (p.X, p.Y));
+            Assert.Equal(!p.Solid, SaboteurMap.Walkable(p.X, p.Y));
+        });
+        Assert.Equal(SaboteurMap.Props.Count, SaboteurMap.Props.Select(p => (p.X, p.Y)).Distinct().Count());
         Assert.All(SaboteurMap.Vents, v =>
         {
             Assert.Contains((v.X, v.Y), seen);
@@ -36,6 +52,22 @@ public class SaboteurMapTests
         Assert.True(SaboteurRules.Fits(SaboteurMap.Spawn.X, SaboteurMap.Spawn.Y));
         Assert.Equal(SaboteurMap.Stations.Count, SaboteurMap.Stations.Select(s => s.Id).Distinct().Count());
         Assert.All(SaboteurMap.Vents.GroupBy(v => v.Group), g => Assert.True(g.Count() >= 2));
+    }
+
+    /// <summary>Ein freier Platz direkt neben der Station (Mitte der Nachbarkachel), von dem aus man sie benutzen kann.</summary>
+    public static (double X, double Y) Front(SaboteurStation s) =>
+        new[] { (0, 1), (0, -1), (1, 0), (-1, 0) }
+            .Select(d => (X: s.X + d.Item1 + 0.5, Y: s.Y + d.Item2 + 0.5))
+            .First(p => SaboteurRules.Fits(p.X, p.Y));
+
+    [Fact]
+    public void Furniture_BlocksTheWay()
+    {
+        var s = SaboteurMap.Stations[7];
+        var (x, y) = (s.X + 0.5, s.Y + 1.5);
+        for (var i = 0; i < 20; i++) (x, y) = SaboteurRules.Step(x, y, 0, -1, 0.1);   // gegen das Regal
+        Assert.True(y >= s.Y + 1 + SaboteurRules.Radius - 0.01);
+        Assert.True(SaboteurMap.Walkable(SaboteurMap.Bell.X, SaboteurMap.Bell.Y));   // durch den Glockenständer kommt man
     }
 
     [Fact]
@@ -130,7 +162,7 @@ public class SaboteurGameTests
         var game = Rigged();
         game.RigTasks("bob", 7, 0);
         var station = SaboteurMap.Stations[7];
-        game.Place("bob", station.X + 0.5, station.Y + 0.5);
+        game.Place("bob", SaboteurMapTests.Front(station).X, SaboteurMapTests.Front(station).Y);
         Assert.Throws<HubException>(() => game.Act("alice", M(SaboteurAction.Task), Now));   // Saboteure tun nur so
 
         game.Act("bob", M(SaboteurAction.Task), Now);
@@ -139,7 +171,7 @@ public class SaboteurGameTests
         Assert.Null(game.View("bob").TaskUntil);
 
         game.Act("bob", M(SaboteurAction.Move), Now + TimeSpan.FromSeconds(1));
-        game.Place("bob", station.X + 0.5, station.Y + 0.5);
+        game.Place("bob", SaboteurMapTests.Front(station).X, SaboteurMapTests.Front(station).Y);
         game.Act("bob", M(SaboteurAction.Task), Now + TimeSpan.FromSeconds(2));
         game.Timeout(Now + TimeSpan.FromSeconds(5));
         Assert.True(game.View("bob").Tasks.Single(t => t.Station == 7).Done);
@@ -282,7 +314,7 @@ public class SaboteurGameTests
         {
             game.RigTasks(id, 7);
             var s = SaboteurMap.Stations[7];
-            game.Place(id, s.X + 0.5, s.Y + 0.5);
+            game.Place(id, SaboteurMapTests.Front(s).X, SaboteurMapTests.Front(s).Y);
             game.Act(id, M(SaboteurAction.Task), t);
         }
         game.Timeout(t + SaboteurRules.TaskTime);

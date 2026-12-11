@@ -80,6 +80,12 @@ public record SaboteurStation(int Id, string Name, int X, int Y);
 /// <param name="Group">Schächte derselben Gruppe sind verbunden.</param>
 public record SaboteurVent(int Id, string Room, int X, int Y, int Group);
 
+/// <summary>Einrichtung der Rösterei (nur fürs Auge, aber man läuft nicht hindurch – außer durch den Glockenständer).</summary>
+public enum SaboteurPropKind { Plant, Sacks, Barrel, Crates, Table, Armchair, Shelf, Bell }
+
+/// <param name="Solid">Blockiert die Kachel wie eine Wand.</param>
+public record SaboteurProp(SaboteurPropKind Kind, int X, int Y, bool Solid = true);
+
 /// <summary>Die Rösterei: Räume, Gänge, Aufgaben-Stationen, Lüftungsschächte und die Glocke im Pausenraum.</summary>
 public static class SaboteurMap
 {
@@ -149,14 +155,31 @@ public static class SaboteurMap
     /// <summary>Hier stehen alle zu Beginn und nach jeder Sitzung (um die Glocke herum).</summary>
     public static readonly (double X, double Y) Spawn = (23, 15);
 
-    private static readonly bool[,] Floor = Build();
+    /// <summary>Möbel; Stationen sind ebenfalls fest (man arbeitet daneben stehend).</summary>
+    public static readonly IReadOnlyList<SaboteurProp> Props =
+    [
+        new(SaboteurPropKind.Plant, 2, 2), new(SaboteurPropKind.Sacks, 9, 2), new(SaboteurPropKind.Barrel, 13, 2),
+        new(SaboteurPropKind.Plant, 17, 2), new(SaboteurPropKind.Table, 24, 4), new(SaboteurPropKind.Plant, 17, 7),
+        new(SaboteurPropKind.Plant, 37, 2), new(SaboteurPropKind.Sacks, 32, 9), new(SaboteurPropKind.Barrel, 43, 5),
+        new(SaboteurPropKind.Shelf, 3, 13), new(SaboteurPropKind.Shelf, 4, 13), new(SaboteurPropKind.Sacks, 2, 17), new(SaboteurPropKind.Crates, 10, 20),
+        new(SaboteurPropKind.Plant, 17, 11), new(SaboteurPropKind.Plant, 28, 11), new(SaboteurPropKind.Armchair, 18, 18),
+        new(SaboteurPropKind.Armchair, 19, 18), new(SaboteurPropKind.Table, 26, 17), new(SaboteurPropKind.Bell, 22, 14, Solid: false),
+        new(SaboteurPropKind.Plant, 34, 13), new(SaboteurPropKind.Shelf, 41, 13),
+        new(SaboteurPropKind.Crates, 20, 27), new(SaboteurPropKind.Crates, 21, 27), new(SaboteurPropKind.Barrel, 26, 27),
+        new(SaboteurPropKind.Shelf, 36, 22), new(SaboteurPropKind.Armchair, 40, 27), new(SaboteurPropKind.Plant, 43, 27),
+    ];
 
-    private static bool[,] Build()
+    private static readonly (bool[,] Floor, bool[,] Solid) Grid = Build();
+
+    private static (bool[,], bool[,]) Build()
     {
         var floor = new bool[Width, Height];
         foreach (var r in Rooms) Carve(floor, r.X, r.Y, r.W, r.H);
         foreach (var h in Halls) Carve(floor, h.X, h.Y, h.W, h.H);
-        return floor;
+        var solid = new bool[Width, Height];
+        foreach (var s in Stations) solid[s.X, s.Y] = true;
+        foreach (var p in Props.Where(p => p.Solid)) solid[p.X, p.Y] = true;
+        return (floor, solid);
     }
 
     private static void Carve(bool[,] floor, int x, int y, int w, int h)
@@ -166,7 +189,11 @@ public static class SaboteurMap
                 floor[i, j] = true;
     }
 
-    public static bool Walkable(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height && Floor[x, y];
+    /// <summary>Kann man hier stehen? (Boden, kein Möbelstück, keine Station)</summary>
+    public static bool Walkable(int x, int y) => IsFloor(x, y) && !Grid.Solid[x, y];
+
+    /// <summary>Gehört zu Raum oder Gang (auch unter Möbeln) – fürs Zeichnen.</summary>
+    public static bool IsFloor(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height && Grid.Floor[x, y];
 
     /// <summary>Der Raum an dieser Stelle oder null (Gang).</summary>
     public static SaboteurRoom? RoomAt(double x, double y) =>
