@@ -122,6 +122,34 @@ public sealed class FakeBuddyConnection : IBuddyConnection
     public Task SlotMoveAsync(Guid tableId, SlotMove move) => Card($"SlotMove {tableId} {move.Action} {move.Bet}");
     public Task PokerMoveAsync(Guid tableId, PokerMove move) => Card($"PokerMove {tableId} {move.Action} {move.Amount}");
 
+    public event Action<IReadOnlyList<BarOrder>>? DrinksServed;
+
+    /// <summary>Volle Gläser für <see cref="GetBarAsync"/>.</summary>
+    public List<BarOrder> Bar { get; } = [];
+    /// <summary>Wirft bei den Kaffeebar-Methoden (z. B. „Server hat noch keine Kaffeebar“); null = klappt.</summary>
+    public Exception? BarFailure { get; set; }
+
+    public Task<IReadOnlyList<BarOrder>> GetBarAsync()
+    {
+        Record("GetBar");
+        return BarFailure is { } failure ? Task.FromException<IReadOnlyList<BarOrder>>(failure) : Task.FromResult<IReadOnlyList<BarOrder>>([.. Bar]);
+    }
+
+    /// <summary>Wie der Server: für sich, für jemanden oder eine Runde für alle in <see cref="RoundFor"/>.</summary>
+    public Task<IReadOnlyList<BarOrder>> OrderDrinkAsync(Guid orderId, string forUserId, string drinkId)
+    {
+        Record($"OrderDrink {forUserId} {drinkId}");
+        if (BarFailure is { } failure) return Task.FromException<IReadOnlyList<BarOrder>>(failure);
+        var targets = forUserId == BarRules.Round ? RoundFor : [forUserId];
+        IReadOnlyList<BarOrder> orders = targets.Select(t => new BarOrder(orderId, t, Me.UserId, Me.DisplayName, drinkId, DateTimeOffset.UtcNow)).ToList();
+        return Task.FromResult(orders);
+    }
+
+    /// <summary>Wer bei einer Runde etwas bekommt.</summary>
+    public string[] RoundFor { get; set; } = [];
+
+    public void RaiseDrinks(params BarOrder[] orders) => DrinksServed?.Invoke(orders);
+
     public void RaiseCardTable(CardTableView view) => CardTableChanged?.Invoke(view);
     public void RaiseCardTableClosed(Guid tableId, string reason) => CardTableClosed?.Invoke(tableId, reason);
 

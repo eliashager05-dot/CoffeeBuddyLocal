@@ -291,7 +291,7 @@ public static class Images
     public static bool IsValid(byte[]? data) => data is { Length: > 0 and <= MaxBytes } && Format(data) is not null;
 }
 
-/// <summary>Ergebnis einer Nachricht: wer sie nicht bekommen hat (offline, abwesend, beschäftigt). Stumm zählt als erreicht.</summary>
+/// <summary>Ergebnis einer Nachricht: wer sie nicht bekommen hat (offline, abwesend, „Nicht stören“). Stumm zählt als erreicht.</summary>
 public record MessageResult(IReadOnlyList<string> NotReached);
 
 public static class HubRoutes
@@ -420,6 +420,14 @@ public interface IBuddyHub
     Task<CardTableView> OpenPokerTable(string[] invited);
     /// <summary>Poker: passen, schieben, mitgehen, erhöhen, all-in.</summary>
     Task PokerMove(Guid tableId, PokerMove move);
+
+    /// <summary>Kaffeebar: wer gerade was in der Hand hat (volle Gläser im Raum).</summary>
+    Task<IReadOnlyList<BarOrder>> GetBar();
+    /// <summary>
+    /// Kaffeebar: Getränk von der Karte (<see cref="BarRules.Menu"/>) bestellen – für sich, für jemanden, der online ist,
+    /// oder eine Runde für alle (<see cref="BarRules.Round"/>). Alle im Raum bekommen <see cref="IBuddyClient.DrinksServed"/>.
+    /// </summary>
+    Task<IReadOnlyList<BarOrder>> OrderDrink(Guid orderId, string forUserId, string drinkId);
 }
 
 public interface IBuddyClient
@@ -442,4 +450,6 @@ public interface IBuddyClient
     Task CardTableChanged(CardTableView view);
     /// <summary>Der Tisch ist für mich zu (abgesagt, ohne mich gestartet, verschlafen …).</summary>
     Task CardTableClosed(Guid tableId, string reason);
+    /// <summary>Kaffeebar: jemand hat bestellt (für sich, für jemanden oder eine Runde).</summary>
+    Task DrinksServed(IReadOnlyList<BarOrder> orders);
 }

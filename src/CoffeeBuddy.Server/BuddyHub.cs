@@ -111,6 +111,16 @@ public class BuddyHub(
     public Task<MogResult> AnswerMogWithImage(Guid challengeId, byte[] image) =>
         CurrentRoom.Mogs.Answer(CurrentUserId, challengeId, accept: true, image ?? []);
 
+    public Task<IReadOnlyList<BarOrder>> GetBar() => Task.FromResult(CurrentRoom.Bar.Snapshot());
+
+    public async Task<IReadOnlyList<BarOrder>> OrderDrink(Guid orderId, string forUserId, string drinkId)
+    {
+        var served = CurrentRoom.Bar.Order(CurrentUserId, orderId, forUserId, drinkId);
+        if (served.Shown.Count > 0) await RoomClients.DrinksServed(served.Shown);
+        if (served.Hidden.Count > 0) await Clients.Caller.DrinksServed(served.Hidden);
+        return [.. served.Shown, .. served.Hidden];
+    }
+
     public Task<CardTableView> OpenCardTable(string[] invited) => CurrentRoom.Cards.Open(CurrentUserId, invited);
 
     public Task AnswerCardTable(Guid tableId, bool join) => CurrentRoom.Cards.Answer(CurrentUserId, tableId, join);

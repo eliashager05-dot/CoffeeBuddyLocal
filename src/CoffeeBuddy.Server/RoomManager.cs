@@ -4,11 +4,11 @@ using Microsoft.Extensions.Options;
 
 namespace CoffeeBuddy.Server;
 
-/// <summary>Laufzeit-Zustand eines Raums: wer online ist, Anfragen, Nachrichten, Spiele, Profile und Stumm-Liste – getrennt von allen anderen Räumen.</summary>
+/// <summary>Laufzeit-Zustand eines Raums: wer online ist, Anfragen, Nachrichten, Spiele, Kaffeebar, Profile und Stumm-Liste – getrennt von allen anderen Räumen.</summary>
 public sealed class Room
 {
     public Room(RoomRecord record, PresenceRegistry presence, ProfileStore profiles, IMuteStore mutes,
-        RequestService requests, MessageService messages, RpsService games, MogService mogs, CardTableService cards)
+        RequestService requests, MessageService messages, RpsService games, MogService mogs, CardTableService cards, BarService bar)
     {
         Record = record;
         Presence = presence;
@@ -19,6 +19,7 @@ public sealed class Room
         Games = games;
         Mogs = mogs;
         Cards = cards;
+        Bar = bar;
     }
 
     public RoomRecord Record { get; }
@@ -34,6 +35,8 @@ public sealed class Room
     public MogService Mogs { get; }
     /// <summary>Kaffeeklatsch (Kartenspiel in der Gruppe).</summary>
     public CardTableService Cards { get; }
+    /// <summary>Kaffeebar: wer gerade was trinkt.</summary>
+    public BarService Bar { get; }
 
     /// <summary>SignalR-Gruppe aller Verbindungen im Raum.</summary>
     public static string Group(string roomId) => $"room:{roomId}";
@@ -69,7 +72,8 @@ public class RoomManager(
                 new MessageService(presence, mutes, notifier, time, loggers.CreateLogger<MessageService>()),
                 new RpsService(presence, mutes, notifier, time, loggers.CreateLogger<RpsService>()),
                 new MogService(presence, mutes, notifier, time, loggers.CreateLogger<MogService>()),
-                new CardTableService(presence, mutes, notifier, time, loggers.CreateLogger<CardTableService>()));
+                new CardTableService(presence, mutes, notifier, time, loggers.CreateLogger<CardTableService>()),
+                new BarService(presence, mutes, time, loggers.CreateLogger<BarService>()));
             _rooms[record.Id] = room;
             return room;
         }

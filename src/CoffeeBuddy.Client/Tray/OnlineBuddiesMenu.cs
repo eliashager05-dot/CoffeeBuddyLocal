@@ -1,4 +1,5 @@
 using System.Windows;
+using CoffeeBuddy.Client.Bar;
 using CoffeeBuddy.Client.Games;
 using CoffeeBuddy.Client.Messages;
 using CoffeeBuddy.Client.Requests;
@@ -7,7 +8,7 @@ using CoffeeBuddy.Shared;
 namespace CoffeeBuddy.Client.Tray;
 
 /// <summary>
-/// Verbindungszustand und die Buddies, die gerade online sind. Je Person ein Untermenü mit allem, was man ihr
+/// Verbindungszustand und die Buddies, die gerade online sind (alle zusammen auch als <see cref="BarTexts.Name"/>). Je Person ein Untermenü mit allem, was man ihr
 /// schicken kann: jeder Anfragetyp, „Nachricht“ mit den Emotionen, „Schere, Stein, Papier …“, „Mogg-Battle“, „Kaffeeklatsch“, „Tic-Tac-Toe“ und „Stummschalten“
 /// bzw. „Stumm aufheben“.
 /// </summary>
@@ -22,7 +23,8 @@ public sealed class OnlineBuddiesMenu(
     RpsComposer? games = null,
     MogBattles? mogs = null,
     IMogPhotoPicker? photos = null,
-    ICardInviteDialog? cards = null) : ITrayMenuContributor
+    ICardInviteDialog? cards = null,
+    IBarWindow? bar = null) : ITrayMenuContributor
 {
     public int Order => TrayMenuOrder.Buddies;
 
@@ -40,6 +42,8 @@ public sealed class OnlineBuddiesMenu(
 
         var me = directory.MyAvatar;
         var nodes = new List<MenuNode> { MenuNode.Info(online.Count == 0 ? "Niemand sonst online" : $"Online ({online.Count})") };
+        if (bar is not null)
+            nodes.Add(new MenuNode(BarTexts.MenuEntry) { ToolTip = BarTexts.MenuTip, Click = bar.Show });
         if (cards is not null && online.Count > 0)
         {
             nodes.Add(new MenuNode(CardTexts.MenuEntry) { ToolTip = CardTexts.MenuTip, Click = () => cards.Show([]) });

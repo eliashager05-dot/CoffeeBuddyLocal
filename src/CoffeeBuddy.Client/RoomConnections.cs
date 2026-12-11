@@ -56,6 +56,8 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     private readonly Dictionary<Guid, (Member Member, DateTimeOffset At)> _games = new();
     /// <summary>Kaffeeklatsch-Tisch → Raum, über den er läuft (der erste, der von ihm erzählt hat).</summary>
     private readonly Dictionary<Guid, Member> _tables = new();
+    /// <summary>Schon weitergereichte Getränke (<see cref="BarRules.Key"/>): dieselbe Bestellung kann über mehrere Räume kommen.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _seenDrinks = new(StringComparer.Ordinal);
     private volatile Profile _me;
     private PresenceState? _presence;
     private ConnectionStatus _status = ConnectionStatus.Disconnected;
@@ -109,6 +111,7 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     public event Action<MogResult>? MogResultReceived;
     public event Action<CardTableView>? CardTableChanged;
     public event Action<Guid, string>? CardTableClosed;
+    public event Action<IReadOnlyList<BarOrder>>? DrinksServed;
 
     /// <summary>Ein Raum wurde betreten, verlassen oder hat seinen Zustand geändert.</summary>
     public event Action? RoomsChanged;
@@ -248,7 +251,25 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
             lock (_lock) _tables.Remove(id);
             CardTableClosed?.Invoke(id, reason);
         };
+        connection.DrinksServed += orders =>
+        {
+            if (!IsMember(m)) return;
+            var fresh = FirstDrinks(orders);
+            if (fresh.Count > 0) DrinksServed?.Invoke(fresh);
+        };
         return m;
+    }
+
+    /// <summary>Nur Getränke, die noch nicht weitergereicht wurden (siehe <see cref="_seenDrinks"/>).</summary>
+    private List<BarOrder> FirstDrinks(IEnumerable<BarOrder> orders)
+    {
+        var now = DateTimeOffset.UtcNow;
+        lock (_lock)
+        {
+            foreach (var key in _seenDrinks.Where(e => e.Value < now - KeepSeenMessages).Select(e => e.Key).ToList())
+                _seenDrinks.Remove(key);
+            return orders.Where(o => _seenDrinks.TryAdd(BarRules.Key(o), now)).ToList();
+        }
     }
 
     /// <summary>
@@ -663,6 +684,42 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
     public Task SaboteurMoveAsync(Guid tableId, SaboteurMove move) => TableRoom(tableId).SaboteurMoveAsync(tableId, move);
     public Task SlotMoveAsync(Guid tableId, SlotMove move) => TableRoom(tableId).SlotMoveAsync(tableId, move);
     public Task PokerMoveAsync(Guid tableId, PokerMove move) => TableRoom(tableId).PokerMoveAsync(tableId, move);
+
+    /// <summary>Volle Gläser aus allen verbundenen Räumen; je Person das neueste.</summary>
+    public async Task<IReadOnlyList<BarOrder>> GetBarAsync()
+    {
+        var all = new List<BarOrder>();
+        await ForAllConnected(async c =>
+        {
+            var orders = await c.GetBarAsync();
+            lock (all) all.AddRange(orders);
+        }, "Kaffeebar laden");
+        return all
+            .GroupBy(o => o.ForUserId, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.MaxBy(o => o.At)!)
+            .OrderBy(o => o.At)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Für sich selbst und Runden in allen verbundenen Räumen (alle sollen es sehen), für jemanden über den Raum, in dem
+    /// er online ist. Dieselbe Bestellnummer überall: wer in mehreren Räumen ist, sieht sie nur einmal.
+    /// </summary>
+    public async Task<IReadOnlyList<BarOrder>> OrderDrinkAsync(Guid orderId, string forUserId, string drinkId)
+    {
+        if (forUserId == BarRules.Round || SameUser(forUserId, _me.UserId))
+        {
+            var all = new List<BarOrder>();
+            await ForAllConnected(async c =>
+            {
+                var orders = await c.OrderDrinkAsync(orderId, forUserId, drinkId);
+                lock (all) all.AddRange(orders);
+            }, "Bestellen");
+            return all.DistinctBy(BarRules.Key).ToList();
+        }
+        var plan = Plan([forUserId]);
+        return await plan[0].Member.Connection.OrderDrinkAsync(orderId, forUserId, drinkId);
+    }
 
     /// <summary>Verbindung des Raums, aus dem eine Herausforderung kam (und vergessen); unbekannt = der erste Raum.</summary>
     private BuddyConnection RoomOf(Guid challengeId)
