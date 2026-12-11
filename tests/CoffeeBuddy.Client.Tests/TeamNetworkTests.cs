@@ -112,6 +112,29 @@ public sealed class TeamNetworkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Everyone_sees_who_hosts_and_the_host_sees_itself()
+    {
+        var code = TeamCode.Generate();
+        await using var alice = await TeamUser.Start(_dir, "alice", "Alice", code, [_endpoint]);
+        await Until(() => alice.Network.IsHosting, "Alice ist Gastgeberin");
+        await using var bob = await TeamUser.Start(_dir, "bob", "Bob", code, [_endpoint]);
+        await Until(() => Online(bob) == 2, "Bob sieht Alice");
+
+        var room = SavedRoom.Lobby(TeamCode.Url(code));
+        var seenByBob = bob.Connection.ServerOf(room);
+        Assert.NotNull(seenByBob);
+        Assert.True(seenByBob.Hosted);
+        Assert.False(seenByBob.SelfHosting);
+        Assert.Equal("Alice", seenByBob.HostName);
+        Assert.StartsWith("Gastgeber: Alice", HostTexts.Describe(seenByBob, "1.0.22"));
+
+        var seenByAlice = alice.Connection.ServerOf(room);
+        Assert.NotNull(seenByAlice);
+        Assert.True(seenByAlice.SelfHosting);
+        Assert.StartsWith("Gastgeber: dieser PC", HostTexts.Describe(seenByAlice, "1.0.22"));
+    }
+
+    [Fact]
     public async Task Different_codes_on_the_same_broker_do_not_see_each_other()
     {
         await using var alice = await TeamUser.Start(_dir, "alice", "Alice", TeamCode.Generate(), [_endpoint]);

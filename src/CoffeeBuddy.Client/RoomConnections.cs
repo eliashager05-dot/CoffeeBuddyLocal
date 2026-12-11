@@ -96,6 +96,17 @@ public sealed class RoomConnections : IBuddyConnection, IHostedService, IAsyncDi
         get { lock (_lock) return _members.Select(m => (m.Connection.Room, m.Connection.Status)).ToList(); }
     }
 
+    /// <summary>„Wer hostet?“: was der Server des Raums über sich gesagt hat (null = nicht verbunden bzw. noch nichts).</summary>
+    public ServerDetails? ServerOf(SavedRoom room)
+    {
+        BuddyConnection? connection;
+        lock (_lock) connection = _members.FirstOrDefault(m => m.Connection.Room.SameAs(room))?.Connection;
+        if (connection?.Server is not { } server) return null;
+        var self = LocalNetwork.Is(room.ServerUrl) ? _lan?.IsHosting == true
+            : TeamCode.CodeOf(room.ServerUrl) is { } code && _teams?.IsHosting(code) == true;
+        return server with { SelfHosting = self };
+    }
+
     public event Action<ConnectionStatus>? StatusChanged;
     public event Action<IReadOnlyList<BuddyInfo>>? BuddiesChanged;
     public event Action<BuddyRequest>? RequestReceived;

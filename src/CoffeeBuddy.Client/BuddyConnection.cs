@@ -311,41 +311,25 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
     /// Im lokalen Netzwerk und mit Team-Code ist der Server ein anderer PC (der Gastgeber); ein älterer Gastgeber bleibt
     /// Gastgeber, auch wenn alle anderen schon aktualisiert haben. Dann soll die Meldung sagen, wer aktualisieren muss.
     /// </remarks>
-    private Task<T> WithGames<T>(string game, Func<Task<T>> call) => Older(call, NoGamesText(game), NoGamesOnHostText(game));
+    private Task<T> WithGames<T>(string game, Func<Task<T>> call) => Older(call, $"kann noch kein {game}", game);
 
     /// <summary>Wie <see cref="WithGames{T}"/> für Funktionen, die kein Spiel sind („… hat noch keine Kaffeebar“).</summary>
-    private Task<T> WithFeature<T>(string feature, Func<Task<T>> call) => Older(call, NoFeatureText(feature), NoFeatureOnHostText(feature));
+    private Task<T> WithFeature<T>(string feature, Func<Task<T>> call) => Older(call, $"hat noch keine {feature}", feature);
 
-    private async Task<T> Older<T>(Func<Task<T>> call, string serverText, string hostText)
+    private async Task<T> Older<T>(Func<Task<T>> call, string lacks, string without)
     {
         try { return await call(); }
         catch (Microsoft.AspNetCore.SignalR.HubException ex) when (IsUnknownMethod(ex))
         {
+            var server = Server ?? new ServerDetails(null, false, _resolveServer is not null);
             throw new InvalidOperationException(
-                _resolveServer is null ? serverText
-                : Lan.LocalNetwork.Is(Room.ServerUrl) ? hostText + LanHostTip
-                : hostText, ex);
+                HostTexts.Missing(server, AppVersion.Current, lacks, without, lan: Lan.LocalNetwork.Is(Room.ServerUrl)), ex);
         }
     }
-
-    internal static string NoFeatureText(string feature) => $"Dieser Server hat noch keine {feature} (er braucht eine neuere Coffee-Buddy-Version).";
-
-    internal static string NoFeatureOnHostText(string feature) =>
-        $"Der Gastgeber (ein anderer PC im Team) hat noch eine ältere Coffee-Buddy-Version ohne {feature}. " +
-        "Sobald er aktualisiert und neu gestartet hat, geht’s.";
 
     internal static bool IsUnknownMethod(Exception ex) =>
         ex.Message.Contains("Unknown hub method", StringComparison.OrdinalIgnoreCase)
         || ex.Message.Contains("Method does not exist", StringComparison.OrdinalIgnoreCase);
-
-    internal static string NoGamesText(string game) => $"Dieser Server kann noch kein {game} (er braucht eine neuere Coffee-Buddy-Version).";
-
-    internal static string NoGamesOnHostText(string game) =>
-        $"Der Gastgeber (ein anderer PC im Team) hat noch eine ältere Coffee-Buddy-Version ohne {game}. " +
-        "Sobald er aktualisiert und neu gestartet hat, geht’s.";
-
-    /// <summary>Nur im lokalen Netzwerk: dort kann man den eigenen (neuen) PC zum Gastgeber machen.</summary>
-    internal const string LanHostTip = " Oder schalte unter „Räume“ → „Verbindung“ „Dieser PC ist Gastgeber“ ein.";
 
     public async Task SetDisplayNameAsync(string displayName)
     {
@@ -400,6 +384,7 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         {
             var buddies = await Hub.InvokeAsync<IReadOnlyList<BuddyInfo>>(nameof(IBuddyHub.Join), _me);
             _logger.LogInformation("Angemeldet als {UserId} in {Room}, {Count} online", _me.UserId, Room.Name, buddies.Count);
+            await LearnServerAsync();
             SetStatus(ConnectionStatus.Connected);
             BuddiesChanged?.Invoke(buddies);
         }
@@ -407,6 +392,33 @@ public sealed class BuddyConnection : IBuddyConnection, IAsyncDisposable
         {
             _logger.LogError(ex, "Join in {Room} fehlgeschlagen", Room.Name);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Was der Server über sich sagt (Version, beim Team-Code/lokalen Netzwerk auch wessen PC Gastgeber ist); null, solange
+    /// man nicht verbunden war. Wird bei jedem (Wieder-)Beitreten neu gefragt, der Gastgeber kann gewechselt haben.
+    /// </summary>
+    public ServerDetails? Server { get; private set; }
+
+    private async Task LearnServerAsync()
+    {
+        var hosted = _resolveServer is not null;
+        try
+        {
+            var info = await Hub.InvokeAsync<ServerInfo>(nameof(IBuddyHub.GetServerInfo));
+            Server = new ServerDetails(info, TooOld: false, hosted);
+            _logger.LogInformation("{Room}: Server {Version}, Gastgeber {Host}", Room.Name, info.Version ?? "?", info.HostName ?? "-");
+        }
+        catch (Microsoft.AspNetCore.SignalR.HubException ex) when (IsUnknownMethod(ex))
+        {
+            Server = new ServerDetails(null, TooOld: true, hosted);
+            _logger.LogInformation("{Room}: Server älter als {Version}", Room.Name, AppVersion.ServerInfoSince);
+        }
+        catch (Exception ex)
+        {
+            Server = new ServerDetails(null, TooOld: false, hosted);
+            _logger.LogDebug(ex, "{Room}: Server-Info nicht abgefragt", Room.Name);
         }
     }
 

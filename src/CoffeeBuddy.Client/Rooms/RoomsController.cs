@@ -68,6 +68,7 @@ public sealed class RoomsController(AppSettings settings, CommandLine cli, RoomA
                 catch (Exception ex) { logger.LogError(ex, "Gastgeber-Einstellung nicht übernommen"); }
             },
             IsLanHosting = () => lan?.IsHosting == true,
+            HostOf = room => connections is null ? "" : HostTexts.Describe(connections.ServerOf(room), CoffeeBuddy.Shared.AppVersion.Current),
             StatusOf = room => connections?.Rooms.FirstOrDefault(r => r.Room.SameAs(room)) is { Room: not null } r ? r.Status : null,
         };
         window = new RoomsWindow(viewModel);

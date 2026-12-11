@@ -8,7 +8,7 @@ using CoffeeBuddy.Shared;
 namespace CoffeeBuddy.Client.Rooms;
 
 /// <summary>Ein gemerkter Raum in der Liste.</summary>
-public sealed class RoomItem(SavedRoom room, bool isActive, ConnectionStatus? status = null)
+public sealed class RoomItem(SavedRoom room, bool isActive, ConnectionStatus? status = null, string hostText = "")
 {
     public SavedRoom Room { get; } = room;
     public string Name => Room.Name;
@@ -26,6 +26,10 @@ public sealed class RoomItem(SavedRoom room, bool isActive, ConnectionStatus? st
     public bool CanExit => IsActive;
     public bool CanCopy => !IsLobby;
     public bool CanRemove => !IsLobby;
+
+    /// <summary>„Wer hostet?“: „Gastgeber: Elias · 1.0.22“ bzw. „Server-Version 1.0.22“; leer, wenn unbekannt oder nicht aktiv.</summary>
+    public string HostText { get; } = isActive ? hostText : "";
+    public bool HasHost => HostText.Length > 0;
 
     /// <summary>Verbindungszustand eines aktiven Raums, sonst leer.</summary>
     public string StatusText => !IsActive ? "" : status switch
@@ -114,6 +118,15 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
     }
 
     private readonly Func<SavedRoom, ConnectionStatus?> _statusOf = _ => null;
+
+    /// <summary>„Wer hostet?“ je aktivem Raum (<see cref="HostTexts.Describe"/>); leer = unbekannt.</summary>
+    public Func<SavedRoom, string> HostOf
+    {
+        get => _hostOf;
+        init { _hostOf = value; Reload(); }
+    }
+
+    private readonly Func<SavedRoom, string> _hostOf = _ => "";
 
     /// <summary>Beim ersten Start: ein Raum ist gewählt, das Fenster kann schließen.</summary>
     public event Action<SavedRoom>? Finished;
@@ -215,7 +228,9 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
     public Func<bool> IsLanHosting { get; init; } = () => false;
 
     /// <summary>Im lokalen Netzwerk: wer gerade Gastgeber ist.</summary>
-    public string LanHostText => IsLanHosting() ? "Dieser PC ist gerade Gastgeber." : "Gastgeber ist gerade ein anderer PC.";
+    public string LanHostText => IsLanHosting() ? "Dieser PC ist gerade Gastgeber."
+        : _settings.IsConfigured && HostOf(_settings.LobbyRoom) is { Length: > 0 } host ? host + "."
+        : "Gastgeber ist gerade ein anderer PC.";
 
     /// <summary>„Alle“ ins lokale Netzwerk verlegen. Räume mit Code bleiben, wie sie sind.</summary>
     public void UseLan()
@@ -523,11 +538,11 @@ public sealed class RoomsViewModel : INotifyPropertyChanged
         if (!IsSetup && _settings.IsConfigured)
         {
             var lobby = _settings.LobbyRoom;
-            Rooms.Add(new RoomItem(lobby, lobby.Active, StatusOf(lobby)));
+            Rooms.Add(new RoomItem(lobby, lobby.Active, StatusOf(lobby), HostOf(lobby)));
         }
         if (!IsSetup)
             foreach (var room in _settings.Rooms)
-                Rooms.Add(new RoomItem(room, room.Active, StatusOf(room)));
+                Rooms.Add(new RoomItem(room, room.Active, StatusOf(room), HostOf(room)));
         OnPropertyChanged(nameof(HasRooms));
         OnPropertyChanged(nameof(AddedCanSwitch));
         OnPropertyChanged(nameof(LanHostText)); // Gastgeber kann gewechselt haben (Reload kommt bei jeder Zustandsänderung)

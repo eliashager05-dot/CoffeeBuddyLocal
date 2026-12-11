@@ -53,6 +53,11 @@ public class BuddyHub(
 
     public Task<string> Ping() => Task.FromResult($"pong {time.GetUtcNow().UtcDateTime:O}");
 
+    private static readonly string? ServerVersion = AppVersion.Of(typeof(BuddyHub).Assembly);
+
+    public Task<ServerInfo> GetServerInfo() =>
+        Task.FromResult(new ServerInfo(ServerVersion, string.IsNullOrWhiteSpace(options.Value.HostName) ? null : options.Value.HostName.Trim()));
+
     public Task<RoomInfo> GetRoom() =>
         Task.FromResult(new RoomInfo(CurrentRoom.Id, CurrentRoom.Record.Name));
 
