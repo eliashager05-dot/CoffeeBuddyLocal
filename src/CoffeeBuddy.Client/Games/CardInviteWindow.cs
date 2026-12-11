@@ -60,9 +60,18 @@ public sealed class CardInviteWindow : Window
         });
         var people = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
         if (online.Count == 0) people.Children.Add(new TextBlock { Text = "Niemand sonst online", Style = (Style)Resources["Hint"] });
+        var now = DateTimeOffset.UtcNow;
         foreach (var buddy in online)
         {
-            var box = new CheckBox { Content = buddy.DisplayName, ToolTip = buddy.UserId, IsChecked = preselected.Contains(buddy.UserId, StringComparer.OrdinalIgnoreCase) };
+            var reachable = CardTexts.CanInvite(buddy, now);
+            var box = new CheckBox
+            {
+                Content = CardTexts.InviteLabel(buddy, now),
+                ToolTip = reachable ? buddy.UserId : "Gerade nicht einladbar – erst wenn „Nicht stören“ bzw. abwesend vorbei ist.",
+                IsChecked = reachable && preselected.Contains(buddy.UserId, StringComparer.OrdinalIgnoreCase),
+                IsEnabled = reachable,
+            };
+            ToolTipService.SetShowOnDisabled(box, true);
             box.Checked += (_, _) => Validate();
             box.Unchecked += (_, _) => Validate();
             _boxes[buddy.UserId] = box;

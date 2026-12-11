@@ -245,6 +245,14 @@ public class RequestService(
         return candidates.Where(b => b.Online && !string.Equals(b.UserId, from, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// Erreichbar für Nachrichten, Spiele und Einladungen: frei oder beschäftigt. „Beschäftigt“ kommt oft automatisch (Mikrofon
+    /// oder Kamera in Benutzung, z. B. im Discord-Sprachkanal, oder Vollbild) – gerade dann spielt man oft zusammen.
+    /// Nur „Nicht stören“ und abwesend halten fern. (Kaffee-Anfragen warten dagegen, bis jemand frei ist.)
+    /// </summary>
+    internal static bool Reachable(PresenceState presence, DateTimeOffset now) =>
+        Effective(presence, now) is PresenceKind.Free or PresenceKind.Busy;
+
     /// <summary>Busy/DoNotDisturb mit erreichtem „Until“ gilt als frei.</summary>
     internal static PresenceKind Effective(PresenceState presence, DateTimeOffset now) =>
         presence.Kind is PresenceKind.Busy or PresenceKind.DoNotDisturb && presence.Until <= now

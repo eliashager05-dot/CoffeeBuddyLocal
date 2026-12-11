@@ -219,6 +219,20 @@ public static class CardTexts
         return "";
     }
 
+    // ---------- Einladen ----------
+
+    /// <summary>
+    /// Kann man jemanden an den Tisch einladen? Frei und beschäftigt ja (beschäftigt kommt oft automatisch, z. B. im
+    /// Discord-Sprachkanal); „Nicht stören“ und abwesend nicht – wie auf dem Server. Abgelaufenes „bis …“ zählt als frei.
+    /// </summary>
+    public static bool CanInvite(BuddyInfo buddy, DateTimeOffset now) =>
+        buddy.Online && (buddy.Presence.Kind is PresenceKind.Free or PresenceKind.Busy || buddy.Presence.Until <= now && buddy.Presence.Kind != PresenceKind.Away);
+
+    /// <summary>Name im Einladungsdialog, mit Grund, wenn man ihn gerade nicht einladen kann: „Mo (nicht stören)“.</summary>
+    public static string InviteLabel(BuddyInfo buddy, DateTimeOffset now) =>
+        CanInvite(buddy, now) ? buddy.DisplayName
+        : buddy.DisplayName + (buddy.Presence.Kind == PresenceKind.Away ? " (abwesend)" : " (nicht stören)");
+
     // ---------- Poker ----------
 
     public static PokerSeat? PokerSeat(CardTableView view, string userId) =>

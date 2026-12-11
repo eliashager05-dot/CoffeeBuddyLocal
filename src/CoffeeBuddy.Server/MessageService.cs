@@ -74,5 +74,5 @@ public class MessageService(
     }
 
     /// <summary>Nur „Nicht stören“ und abwesend halten Nachrichten fern.</summary>
-    internal static bool Accepts(PresenceKind kind) => kind is PresenceKind.Free or PresenceKind.Busy;
+    internal static bool Accepts(PresenceKind kind) => kind is PresenceKind.Free or PresenceKind.Busy;   // wie RequestService.Reachable
 }

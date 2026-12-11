@@ -71,7 +71,7 @@ public sealed class CardTableService(
             foreach (var id in wanted)
             {
                 var buddy = registry.Find(id);
-                if (buddy is not { Online: true } || RequestService.Effective(buddy.Presence, now) != PresenceKind.Free
+                if (buddy is not { Online: true } || !RequestService.Reachable(buddy.Presence, now)
                     || SeatedAt(buddy.UserId) is not null)
                 {
                     missing.Add(buddy?.DisplayName ?? id);
@@ -82,6 +82,8 @@ public sealed class CardTableService(
             }
             if (wanted.Count > 0 && table.Seats.Count < CardRules.MinPlayers)
                 throw new HubException(missing.Count == 1 ? $"{missing[0]} ist gerade nicht erreichbar" : "Gerade ist niemand davon erreichbar");
+            // Wer nicht eingeladen werden konnte, soll der Gastgeber erfahren (sonst fehlt einfach jemand)
+            if (missing.Count > 0) table.Note(MissingText(missing));
             if (wanted.Count == 0) table.Start(host.UserId, now);   // allein am Automaten: gleich los
             _tables[table.Id] = entry;
             AfterChange(entry, box);
@@ -90,6 +92,15 @@ public sealed class CardTableService(
         await SendAsync(box);
         logger.LogInformation("{Host} eröffnet einen Kaffeeklatsch ({Game}) mit {Count} Einladungen", host.UserId, game, wanted.Count);
         return mine;
+    }
+
+    /// <summary>„Schmiedel ist gerade nicht erreichbar (nicht stören, abwesend oder schon an einem Tisch) und wurde nicht eingeladen.“</summary>
+    public static string MissingText(IReadOnlyList<string> names)
+    {
+        var who = names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " und " + names[^1];
+        var verb = names.Count == 1 ? "ist" : "sind";
+        var invited = names.Count == 1 ? "wurde" : "wurden";
+        return $"{who} {verb} gerade nicht erreichbar (nicht stören, abwesend oder schon an einem Tisch) und {invited} nicht eingeladen.";
     }
 
     public Task Answer(string from, Guid tableId, bool join) => Change(tableId, (entry, _, _) =>
