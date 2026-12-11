@@ -68,6 +68,9 @@ public sealed class CardTable
 
     public bool Has(string userId) => Find(userId) is not null;
 
+    /// <summary>Hinweis an den Verlauf anhängen (z. B. wer nicht eingeladen werden konnte).</summary>
+    public void Note(string text) => Log = $"{Log} {text}".Trim();
+
     public Seat? Find(string userId) => _seats.FirstOrDefault(s => Same(s.UserId, userId));
 
     // ---------- Lobby ----------

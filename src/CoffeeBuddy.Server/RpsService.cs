@@ -39,7 +39,7 @@ public sealed class RpsService(
         var sender = registry.Find(from) ?? throw new HubException("Nicht angemeldet");
         var now = time.GetUtcNow();
         var buddy = registry.Find(target);
-        if (buddy is not { Online: true } || RequestService.Effective(buddy.Presence, now) != PresenceKind.Free)
+        if (buddy is not { Online: true } || !RequestService.Reachable(buddy.Presence, now))
             throw new HubException($"{buddy?.DisplayName ?? target} ist gerade nicht erreichbar");
 
         var challenge = new RpsChallenge(Guid.NewGuid(), sender.UserId, sender.DisplayName, sender.Avatar, buddy.UserId, body,

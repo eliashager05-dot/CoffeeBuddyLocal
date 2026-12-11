@@ -141,9 +141,9 @@ public class MogServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Challenge_OfflineUnknownBusySelfOrTooLong_Throws()
+    public async Task Challenge_OfflineUnknownDoNotDisturbSelfOrTooLong_Throws()
     {
-        _registry.SetPresence("carol", new PresenceState(PresenceKind.Busy, null));
+        _registry.SetPresence("carol", new PresenceState(PresenceKind.DoNotDisturb, null));
 
         Assert.Contains("Dave ist gerade nicht erreichbar", (await Assert.ThrowsAsync<HubException>(() => _service.Challenge("alice", "dave", ""))).Message);
         await Assert.ThrowsAsync<HubException>(() => _service.Challenge("alice", "zoe", ""));
@@ -153,6 +153,14 @@ public class MogServiceTests : IDisposable
         await Assert.ThrowsAsync<HubException>(() => _service.Challenge("alice", "bob", new string('x', BuddyMessage.MaxTextLength + 1)));
         await Assert.ThrowsAsync<HubException>(() => _service.Challenge("zoe", "bob", ""));
         Assert.Empty(Challenges("bob"));
+    }
+
+    [Fact]
+    public async Task Challenge_Busy_IsDelivered()
+    {
+        _registry.SetPresence("bob", new PresenceState(PresenceKind.Busy, null));   // z. B. automatisch im Discord-Sprachkanal
+        await _service.Challenge("alice", "bob", "");
+        Assert.Single(Challenges("bob"));
     }
 
     [Fact]

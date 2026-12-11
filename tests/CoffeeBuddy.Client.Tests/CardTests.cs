@@ -31,6 +31,24 @@ public sealed class CardTextsTests
     }
 
     [Fact]
+    public void Invite_BusyCanBeInvited_DoNotDisturbAndAwayNot()
+    {
+        var now = new DateTimeOffset(2026, 12, 11, 9, 0, 0, TimeSpan.Zero);
+        BuddyInfo B(PresenceKind kind, DateTimeOffset? until = null, bool online = true) => new("mo", "Mo", new PresenceState(kind, until), online, null);
+
+        Assert.True(CardTexts.CanInvite(B(PresenceKind.Free), now));
+        Assert.True(CardTexts.CanInvite(B(PresenceKind.Busy), now));   // z. B. automatisch im Discord-Sprachkanal
+        Assert.False(CardTexts.CanInvite(B(PresenceKind.DoNotDisturb), now));
+        Assert.True(CardTexts.CanInvite(B(PresenceKind.DoNotDisturb, now.AddMinutes(-1)), now));   // abgelaufen
+        Assert.False(CardTexts.CanInvite(B(PresenceKind.Away), now));
+        Assert.False(CardTexts.CanInvite(B(PresenceKind.Free, online: false), now));
+
+        Assert.Equal("Mo", CardTexts.InviteLabel(B(PresenceKind.Busy), now));
+        Assert.Equal("Mo (nicht stören)", CardTexts.InviteLabel(B(PresenceKind.DoNotDisturb, now.AddHours(1)), now));
+        Assert.Equal("Mo (abwesend)", CardTexts.InviteLabel(B(PresenceKind.Away), now));
+    }
+
+    [Fact]
     public void Invite_NamesHostAndOthers()
     {
         var lobby = Tables.View(Id, "alice", TablePhase.Lobby, [Tables.Seat("alice"), Tables.Seat("bob", false), Tables.Seat("carol", false), Tables.Seat("dave", false)]);

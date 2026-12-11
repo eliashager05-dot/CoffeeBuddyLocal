@@ -349,7 +349,7 @@ public class SlotTableTests : IDisposable
         _service = new CardTableService(_registry, new InMemoryMuteStore(), _notifier, _time, NullLogger<CardTableService>.Instance, new Random(3));
         foreach (var name in new[] { "Alice", "Bob", "Dave" })
             _registry.Add("c-" + name.ToLowerInvariant(), new Profile(name.ToLowerInvariant(), name));
-        _registry.SetPresence("dave", new PresenceState(PresenceKind.Busy, null));
+        _registry.SetPresence("dave", new PresenceState(PresenceKind.DoNotDisturb, null));
     }
 
     public void Dispose() => _service.Dispose();

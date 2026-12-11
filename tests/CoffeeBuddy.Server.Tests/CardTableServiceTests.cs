@@ -20,7 +20,7 @@ public class CardTableServiceTests : IDisposable
         _service = new CardTableService(_registry, _mutes, _notifier, _time, NullLogger<CardTableService>.Instance, new Random(3));
         foreach (var name in new[] { "Alice", "Bob", "Carol", "Dave", "Erin" })
             _registry.Add("c-" + name.ToLowerInvariant(), new Profile(name.ToLowerInvariant(), name));
-        _registry.SetPresence("dave", new PresenceState(PresenceKind.Busy, null));
+        _registry.SetPresence("dave", new PresenceState(PresenceKind.DoNotDisturb, null));
         _registry.Add("c-otto", new Profile("otto", "Otto"));
         _registry.Remove("c-otto", "otto");
     }
@@ -54,6 +54,24 @@ public class CardTableServiceTests : IDisposable
         Assert.False(invite.Seats[1].Joined);
         Assert.Empty(Views("dave"));
         Assert.Equal(Start + CardRules.LobbyTime, view.TurnEndsAt);
+        // Der Gastgeber erfährt, wer fehlt
+        Assert.Contains("Dave, Otto und nobody sind gerade nicht erreichbar", view.Log);
+    }
+
+    [Fact]
+    public async Task Open_BusyIsInvited_OnlyDoNotDisturbAndAwayAreNot()
+    {
+        // „Beschäftigt“ kommt oft automatisch (Mikrofon im Discord-Sprachkanal) – gerade dann spielt man zusammen
+        _registry.SetPresence("bob", new PresenceState(PresenceKind.Busy, null));
+        _registry.SetPresence("erin", new PresenceState(PresenceKind.Away, null));
+
+        var view = await _service.Open("alice", ["bob", "carol", "dave", "erin"], CardGame.Saboteur);
+
+        Assert.Equal(["alice", "bob", "carol"], view.Seats.Select(s => s.UserId));
+        Assert.Single(Views("bob"));
+        Assert.Contains("Dave und Erin sind gerade nicht erreichbar", view.Log);
+        Assert.Equal("Bob ist gerade nicht erreichbar (nicht stören, abwesend oder schon an einem Tisch) und wurde nicht eingeladen.",
+            CardTableService.MissingText(["Bob"]));
     }
 
     [Fact]
